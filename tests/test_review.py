@@ -90,6 +90,28 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(no_base["counts"], {"changed": 2})
         self.assertEqual({row["path"] for row in no_base["files"]}, {"old-only", "new-only"})
 
+    def test_rewritten_commits_with_identical_trees_report_no_changes(self):
+        base = self.commit("base")
+        self.write("same.txt", "identical\n")
+        reviewed = self.commit("reviewed commit")
+        self.git("checkout", "-qb", "rewritten", base)
+        self.write("same.txt", "identical\n")
+        head = self.commit("rewritten commit")
+        self.assertNotEqual(reviewed, head)
+        self.assertEqual(self.git("rev-parse", f"{reviewed}^{{tree}}"),
+                         self.git("rev-parse", f"{head}^{{tree}}"))
+        r = review_delta(self.repo, reviewed=reviewed, head=head, base=base, with_patch=True)
+        self.assertEqual(r["summary"]["changed"], 0)
+        self.assertEqual(r["counts"], {"new": 0, "revised": 0, "dropped": 0, "unchanged": 1})
+        self.assertEqual(len(r["files"]), 1)
+        self.assertEqual(r["files"][0]["path"], "same.txt")
+        self.assertEqual(r["files"][0]["group"], "unchanged")
+        self.assertIsNone(r["files"][0]["patch"])
+        no_base = review_delta(self.repo, reviewed=reviewed, head=head)
+        self.assertEqual(no_base["summary"]["changed"], 0)
+        self.assertEqual(no_base["counts"], {"changed": 0})
+        self.assertEqual(no_base["files"], [])
+
     def test_rename_split_and_binary_and_patch_pairing(self):
         self.write("first", "same\n")
         self.write("bin", b"\x00abc")

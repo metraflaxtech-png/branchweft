@@ -92,7 +92,7 @@ branchweft --base origin/main --json > review.json
 branchweft --no-html
 ```
 
-Review Delta also supports `--json` and `--no-html`; the default report is `branchweft-review.html`.
+Review Delta also supports [`--json`](docs/review-json.md) and `--no-html`; the default report is `branchweft-review.html`.
 
 With `--json`, stdout contains only versioned JSON. In the example above, the shell creates `review.json` via `>`.
 

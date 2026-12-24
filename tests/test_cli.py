@@ -140,5 +140,13 @@ class CLITests(unittest.TestCase):
         self.assertIsNotNone(match)
         reports = json.loads(match.group(1))["reports"]
         self.assertEqual(len(reports), 3)
-        rendered = render_report(reports)
+        from scripts.build_demo import add_demo_navigation
+
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "index.html"
+            target.write_text(render_report(reports), encoding="utf-8")
+            add_demo_navigation(target)
+            rendered = target.read_text(encoding="utf-8")
+            add_demo_navigation(target)
+            self.assertEqual(target.read_text(encoding="utf-8"), rendered)
         self.assertEqual(rendered.replace("\r\n", "\n"), demo.replace("\r\n", "\n"))

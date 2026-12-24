@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "rules": [
+    {"path": "src/branchweft", "max_growth": 8000}
+  ]
+}

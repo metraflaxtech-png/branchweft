@@ -38,6 +38,25 @@ def measure(repo, sample, count):
     }
 
 
+def add_demo_navigation(path: Path) -> None:
+    """Link the hosted history demo to the product's other public demos."""
+    html = path.read_text(encoding="utf-8")
+    anchor = '<main id="workspace" tabindex="-1">'
+    navigation = (
+        '<nav aria-label="Branchweft demo navigation" '
+        'style="max-width:1352px;margin:auto;padding:12px 30px 0;'
+        'display:flex;gap:10px 18px;align-items:baseline;flex-wrap:wrap">'
+        '<a href="review.html"><strong>Review only what changed →</strong></a>'
+        '<a href="overview.html">Product overview</a>'
+        '<a href="preflight.html">Preflight demo</a></nav>\n'
+    )
+    if navigation in html:
+        return
+    if html.count(anchor) != 1:
+        raise ValueError("Expected exactly one report workspace anchor")
+    path.write_text(html.replace(anchor, navigation + anchor, 1), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repositories", type=Path, help="directory holding the three local clones")
@@ -53,6 +72,7 @@ def main():
         reports.append(report)
         timings.append(timing)
     write_report(ROOT / "docs" / "index.html", reports)
+    add_demo_navigation(ROOT / "docs" / "index.html")
     git = subprocess.run(["git", "--version"], check=True, capture_output=True, text=True).stdout.strip()
     measured = {
         "method": "Warm local checkouts, wall time for analysis plus writing a self-contained HTML report, no clone time.",

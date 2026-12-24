@@ -2,7 +2,7 @@ name: Demo
 on:
   push:
     branches: [main]
-    paths: ["docs/index.html", "docs/preflight.html", "docs/review.html", ".github/workflows/pages.yml"]
+    paths: ["docs/index.html", "docs/preflight.html", "docs/review.html", "docs/overview.html", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read

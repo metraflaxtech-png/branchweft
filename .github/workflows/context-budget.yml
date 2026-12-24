@@ -1,0 +1,80 @@
+name: PR context budget (advisory)
+# The source-only rule is read from the event base commit. Keep this check optional.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  context-budget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install the released scanner
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          printf '%s\n' 'repoweight==0.3.0 --hash=sha256:29bcb6b620f00fc8c1508f97fcfe2cd0f44fba5eed2ad80f1ca7c3dcc9750857' > repoweight-requirements.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --only-binary=:all: --require-hashes --no-deps -r repoweight-requirements.txt
+      - name: Check the base branch's budget
+        id: budget
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          fail() { printf 'Context budget: %s\n' "$1" >&2; exit 2; }
+
+          [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ && "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]] ||
+            fail "expected pull request base and head commit IDs"
+          repo="$GITHUB_WORKSPACE"
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            git -C "$repo" cat-file -e "$sha^{commit}" ||
+              fail "the event commit is unavailable; rerun against a current PR"
+          done
+
+          policy=context-budget.json
+          entry=$(git -C "$repo" ls-tree "$BASE_SHA" -- "$policy")
+          [[ "$entry" == "100644 blob "* || "$entry" == "100755 blob "* ]] ||
+            fail "commit a regular $policy file on the base branch first"
+
+          out=$(mktemp -d "$RUNNER_TEMP/repoweight-report.XXXXXX")
+          git -C "$repo" show "$BASE_SHA:$policy" > "$out/policy.json"
+          status=0
+          repoweight diff "$BASE_SHA" "$HEAD_SHA" --repo "$repo" --merge-base \
+            --budget-file "$out/policy.json" --json --html "$out/context-budget.html" \
+            > "$out/context-budget.json" || status=$?
+          case "$status" in
+            0|1)
+              [[ -s "$out/context-budget.html" && -s "$out/context-budget.json" ]] ||
+                fail "scanner did not produce both reports"
+              printf 'report=%s\n' "$out" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
+          exit "$status"
+      - name: Summarize source context growth
+        if: ${{ !cancelled() && steps.budget.outputs.report != '' }}
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        env:
+          REPORT_DIR: ${{ steps.budget.outputs.report }}
+        run: |
+          jq -c '{schema, base: .base.commit, head: .head.commit, over_budget, threshold, delta, budget_rules: [.budget_rules[] | {path, max_growth, delta, violated}]}' "$REPORT_DIR/context-budget.json"
+      - name: Upload the budget report
+        if: ${{ !cancelled() && steps.budget.outputs.report != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: context-budget
+          path: ${{ steps.budget.outputs.report }}/context-budget.*
+          if-no-files-found: error

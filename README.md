@@ -7,7 +7,7 @@
   <a href="https://github.com/metraflaxtech-png/branchweft/blob/main/pyproject.toml"><img alt="Zero Python runtime dependencies" src="https://img.shields.io/badge/Python_runtime_deps-0-1a7970"></a>
   <p><strong>Review only what changed.</strong></p>
   <p>A local Git CLI that shows which files changed since you last reviewed a pull request, even after a rebase.</p>
-  <p><code>pip install 'branchweft>=0.3.0'</code></p>
+  <p><code>pip install 'branchweft>=0.3.0'</code> · <code>uvx branchweft --reviewed HEAD~1 --open</code></p>
   <p><a href="https://metraflaxtech-png.github.io/branchweft/review.html"><strong>Try the Live Interactive Demo</strong></a></p>
 </div>
 
@@ -17,7 +17,15 @@ From a Git checkout with at least two commits, try:
 branchweft --reviewed HEAD~1 --open
 ```
 
-For a real PR, replace the placeholder in `branchweft --reviewed <last-reviewed-sha> --open` with the commit you last reviewed. Add `--base <fixed-pr-base-sha>` to group paths against the original PR base.
+When you finish reviewing a commit, save it locally. After the next update or rebase, compare it without looking up a SHA:
+
+```sh
+branchweft mark
+branchweft --since-mark --open
+branchweft mark  # after reviewing the new version
+```
+
+For a real PR using an explicit checkpoint instead, replace the placeholder in `branchweft --reviewed <last-reviewed-sha> --open` with the commit you last reviewed. Add `--base <fixed-pr-base-sha>` to group paths against the original PR base.
 
 Runs locally, never fetches, never writes the Git index.
 
@@ -141,7 +149,13 @@ Both review rounds use the same **exact** base, not a newly calculated merge bas
 | No longer in diff | The previously changed path now matches the fixed base. |
 | Same as reviewed | The path's committed state is identical to what you reviewed. |
 
-The numbers are paths, not commits or approval decisions. Renames intentionally appear as a removed and added path. Base drift is not hidden: a non-ancestor base produces a warning. A rewritten branch is compared directly; no commit pairing is guessed. Git may need you to fetch the old reviewed commit first. Because Branchweft compares exact snapshots, reported differences can include upstream changes brought in by a rebase or merge, not only new author edits.
+The numbers are paths, not commits or approval decisions. Renames intentionally appear as a removed and added path. Base drift is not hidden: a non-ancestor base produces a warning. A rewritten branch is compared directly; no commit pairing is guessed. For a manually supplied revision, Git may need you to fetch the old reviewed commit first. Because Branchweft compares exact snapshots, reported differences can include upstream changes brought in by a rebase or merge, not only new author edits.
+
+### Local review marks
+
+`branchweft mark [REF]` saves the resolved commit (default: HEAD) for the current branch. `branchweft --since-mark` compares that same commit with the current HEAD, even after a rebase. Add `--base` for the four review groups, or use `--json`, `--no-html`, `--with-patch` and `--open` as with `--reviewed`. Reviewing does not advance the mark; run `branchweft mark` again when you finish.
+
+Use `branchweft mark --key pr-123` and `branchweft --since-mark --key pr-123` for a named checkpoint independent of the branch name, including a detached HEAD. Marks are stored in each worktree's local Git directory (`git rev-parse --git-path branchweft-marks.json`), and private worktree refs retain their commits. They are not shared between worktrees. Marking never fetches, writes the working tree or changes the index. A generated HTML report can still create an untracked file; use `--no-html` or `--json` to avoid that.
 
 Source patches are **opt-in** with `--with-patch`. The report shows bounded inline previews (+/− lines); oversized patches are marked truncated. Use Git for the full diff, and check exported HTML or JSON before sharing source. Plain reports include paths, refs and counts but not source text.
 

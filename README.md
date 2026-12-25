@@ -14,11 +14,15 @@
 **Reviewed a PR, then the author pushed more commits?** Give Branchweft the commit you last reviewed. It compares that exact snapshot to the current one, even if the branch was rebased.
 
 ```sh
-branchweft --reviewed <last-reviewed-sha> --open
-branchweft --reviewed <last-reviewed-sha> --base <fixed-pr-base-sha> --with-patch --open
+branchweft --reviewed HEAD~1 --open
+
+# Optional: group against the original PR base with patch previews written outside the checkout
+REVIEWED_SHA=HEAD~1   # substitute your last-reviewed commit SHA
+BASE_SHA=HEAD~2       # substitute the original PR base commit SHA
+branchweft --reviewed "$REVIEWED_SHA" --base "$BASE_SHA" --with-patch --html "${TMPDIR:-/tmp}/branchweft-review.html" --open
 ```
 
-The second command groups paths that are new to review, changed again, dropped from the base-to-head diff, or identical to the reviewed snapshot. Both review rounds use the same **exact** base, not a newly calculated merge base. Use the original PR base commit you compared against. Without a base, you get only the exact changed paths.
+The second command groups paths that are new to review, changed again, dropped from the base-to-head diff, or identical to the reviewed snapshot, while writing the patch-bearing HTML report outside the checkout. Both review rounds use the same **exact** base, not a newly calculated merge base. Use the original PR base commit you compared against. Without a base, you get only the exact changed paths. Because Branchweft compares exact snapshots, reported differences can include upstream changes brought in by a rebase or merge, not only new author edits.
 
 In [Click's historical release range](docs/review-sources.json), a simulated review checkpoint had 74 paths changed against the fixed base. At the end of the range, 28 paths changed since that checkpoint, and 60 were still identical to the reviewed snapshot. [Explore the actual report](https://metraflaxtech-png.github.io/branchweft/review.html), then switch to Flask to see paths restored to the base.
 

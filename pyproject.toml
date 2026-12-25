@@ -24,7 +24,7 @@ classifiers = [
 [project.urls]
 Repository = "https://github.com/metraflaxtech-png/branchweft"
 Issues = "https://github.com/metraflaxtech-png/branchweft/issues"
-Demo = "https://metraflaxtech-png.github.io/branchweft/"
+Demo = "https://metraflaxtech-png.github.io/branchweft/overview.html"
 
 [project.scripts]
 branchweft = "branchweft.cli:main"

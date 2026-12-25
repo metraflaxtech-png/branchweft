@@ -1,49 +1,43 @@
 <div align="center">
-  <h1><img src="assets/mark.svg" width="46" alt=""> Branchweft</h1>
+  <h1><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/mark.svg" width="46" alt=""> Branchweft</h1>
   <a href="https://github.com/metraflaxtech-png/branchweft/actions/workflows/ci.yml"><img alt="Main CI" src="https://github.com/metraflaxtech-png/branchweft/actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6657c5"></a>
+  <a href="https://github.com/metraflaxtech-png/branchweft/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-6657c5"></a>
   <a href="#30-second-quickstart"><img alt="Python 3.10 or newer; Git required" src="https://img.shields.io/badge/Python-3.10%2B-4e527d"></a>
   <a href="https://pypi.org/project/branchweft/"><img alt="PyPI release version" src="https://img.shields.io/pypi/v/branchweft?color=6657c5"></a>
-  <a href="pyproject.toml"><img alt="Zero Python runtime dependencies" src="https://img.shields.io/badge/Python_runtime_deps-0-1a7970"></a>
+  <a href="https://github.com/metraflaxtech-png/branchweft/blob/main/pyproject.toml"><img alt="Zero Python runtime dependencies" src="https://img.shields.io/badge/Python_runtime_deps-0-1a7970"></a>
   <p><strong>Review only what changed.</strong></p>
-  <a href="https://metraflaxtech-png.github.io/branchweft/review.html"><img src="assets/review-hero.png" alt="Branchweft Review Delta compares two Click commits, showing 28 changed paths and 60 unchanged since review." width="1200"></a>
-  <p><a href="https://metraflaxtech-png.github.io/branchweft/review.html"><strong>Try the Live Interactive Demo</strong></a></p>
+  <p>A local Git CLI that shows which files changed since you last reviewed a pull request, even after a rebase.</p>
   <p><code>pip install 'branchweft>=0.3.0'</code></p>
+  <p><a href="https://metraflaxtech-png.github.io/branchweft/review.html"><strong>Try the Live Interactive Demo</strong></a></p>
 </div>
 
-**Reviewed a PR, then the author pushed more commits?** Give Branchweft the commit you last reviewed. It compares that exact snapshot to the current one, even if the branch was rebased.
+From a Git checkout with at least two commits, try:
 
 ```sh
-branchweft --reviewed <last-reviewed-sha> --open
-branchweft --reviewed <last-reviewed-sha> --base <fixed-pr-base-sha> --with-patch --open
+branchweft --reviewed HEAD~1 --open
 ```
 
-The second command groups paths that are new to review, changed again, dropped from the base-to-head diff, or identical to the reviewed snapshot. Both review rounds use the same **exact** base, not a newly calculated merge base. Use the original PR base commit you compared against. Without a base, you get only the exact changed paths.
+For a real PR, replace the placeholder in `branchweft --reviewed <last-reviewed-sha> --open` with the commit you last reviewed. Add `--base <fixed-pr-base-sha>` to group paths against the original PR base.
 
-In [Click's historical release range](docs/review-sources.json), a simulated review checkpoint had 74 paths changed against the fixed base. At the end of the range, 28 paths changed since that checkpoint, and 60 were still identical to the reviewed snapshot. [Explore the actual report](https://metraflaxtech-png.github.io/branchweft/review.html), then switch to Flask to see paths restored to the base.
+Runs locally, never fetches, never writes the Git index.
 
-| Group | Meaning |
+<div align="center">
+  <a href="https://metraflaxtech-png.github.io/branchweft/review.html"><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/review-hero.png" alt="Branchweft Review Delta compares two Click commits, showing 28 changed paths and 60 unchanged since review." width="800"></a>
+</div>
+
+### Why not just git diff?
+
+| Tool | What you see |
 | --- | --- |
-| New to review | A path was not in the original base diff, but is now. |
-| Re-review | The path is in both review rounds and its committed state changed. |
-| No longer in diff | The previously changed path now matches the fixed base. |
-| Same as reviewed | The path's committed state is identical to what you reviewed. |
+| `git diff A..B` (PR base to current head) | The whole branch diff again. You can compare review checkpoints directly, but the diff does not group paths against a fixed PR base. |
+| GitHub's changes since your last review | A commit-based review filter inside GitHub, not the four fixed-base path groups. |
+| Branchweft | Local comparison of exact snapshots, even after a rebase; with a fixed base, paths are grouped as new to review, re-review, no longer in diff, or same as reviewed. |
 
-The numbers are paths, not commits or approval decisions. Renames intentionally appear as a removed and added path. Base drift is not hidden: a non-ancestor base produces a warning. A rewritten branch is compared directly; no commit pairing is guessed. Git may need you to fetch the old reviewed commit first. Branchweft never fetches or writes the Git index.
-
-Source patches are **opt-in** with `--with-patch`. The report shows bounded inline previews (+/− lines); oversized patches are marked truncated. Use Git for the full diff, and check exported HTML or JSON before sharing source. Plain reports include paths, refs and counts but not source text.
-
-| Review sample (real commits, simulated checkpoint) | Changed since review | Same as reviewed | Median |
-| --- | ---: | ---: | ---: |
-| Click | 28 | 60 | 100 ms |
-| Flask | 44 | 5 | 87 ms |
-| Rich | 2 | 8 | 39 ms |
-
-Five warm runs including analysis and writing HTML with patch previews, excluding clone/startup. [Pinned revisions](docs/review-sources.json) · [raw timings](docs/review-benchmarks.json) · [rebuild](scripts/build_review_demo.py).
+[Explore the Click demo](https://metraflaxtech-png.github.io/branchweft/review.html): a simulated review checkpoint in a real release range shows 28 changed paths and 60 still identical to the reviewed snapshot. Switch to Flask to see paths restored to the base.
 
 ## Preflight
 
-[<img src="assets/preflight-hero.png" alt="Branchweft Preflight worktree overview" width="800">](https://metraflaxtech-png.github.io/branchweft/preflight.html)
+[<img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/preflight-hero.png" alt="Branchweft Preflight worktree overview" width="800">](https://metraflaxtech-png.github.io/branchweft/preflight.html)
 
 **Staged a file, then edited it again?** Run `branchweft --preflight`. One screen shows untracked paths, unstaged edits, the staged snapshot, and committed paths ahead of your local upstream. Choose **Edited again** to spot staged files with later edits.
 
@@ -65,7 +59,7 @@ A diff tells you where a branch ended. Branchweft also shows how it got there: w
 
 | Terminal | Interactive report |
 | --- | --- |
-| <img src="assets/terminal-preview.svg" alt="Terminal summary showing Flask's 36 commits and two history-only paths."> | <a href="https://metraflaxtech-png.github.io/branchweft/"><img src="assets/report-preview.svg" alt="Report with a commit lane, paths filter and evidence panel."></a> |
+| <img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/terminal-preview.svg" alt="Terminal summary showing Flask's 36 commits and two history-only paths."> | <a href="https://metraflaxtech-png.github.io/branchweft/"><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/report-preview.svg" alt="Report with a commit lane, paths filter and evidence panel."></a> |
 
 ## 30-second quickstart
 
@@ -81,7 +75,7 @@ branchweft                         # terminal + branchweft.html
 
 Prefer a direct download? Install the [v0.3.0 wheel from GitHub Releases](https://github.com/metraflaxtech-png/branchweft/releases/download/v0.3.0/branchweft-0.3.0-py3-none-any.whl).
 
-Add `--open` to an HTML-generating command to try opening the report in your default browser. Run preflight first: HTML reports written inside the checkout can appear as untracked paths on later preflight runs. For HTML, run `branchweft --preflight` (writes `branchweft-preflight.html`) or choose a report path outside the checkout with `--html`. Use `branchweft --preflight --json` for a structured snapshot (see the [Preflight JSON format](docs/preflight-json.md)). **Ahead** uses the shared base of HEAD and the local upstream. It is not what a remote currently knows or a dry-run push. Renames are shown by their two paths; dirty files inside submodules are not scanned. If Git hits the deadline or scan cap, the command fails explicitly rather than claiming the worktree is clean.
+Add `--open` to an HTML-generating command to try opening the report in your default browser. Run preflight first: HTML reports written inside the checkout can appear as untracked paths on later preflight runs. For HTML, run `branchweft --preflight` (writes `branchweft-preflight.html`) or choose a report path outside the checkout with `--html`. Use `branchweft --preflight --json` for a structured snapshot (see the [Preflight JSON format](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/preflight-json.md)). **Ahead** uses the shared base of HEAD and the local upstream. It is not what a remote currently knows or a dry-run push. Renames are shown by their two paths; dirty files inside submodules are not scanned. If Git hits the deadline or scan cap, the command fails explicitly rather than claiming the worktree is clean.
 
 A reproducible comparison, a JSON export, or a terminal-only view:
 
@@ -91,7 +85,7 @@ branchweft --base origin/main --json > review.json
 branchweft --no-html
 ```
 
-Review Delta also supports [`--json`](docs/review-json.md) and `--no-html`; the default report is `branchweft-review.html`. To see a file restored to the fixed base, try the [runnable Review Delta example](docs/review-json.md#runnable-example): `dropped.txt` still exists, but no longer appears in the base-to-current diff.
+Review Delta also supports [`--json`](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/review-json.md) and `--no-html`; the default report is `branchweft-review.html`. To see a file restored to the fixed base, try the [runnable Review Delta example](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/review-json.md#runnable-example): `dropped.txt` still exists, but no longer appears in the base-to-current diff.
 
 With `--json`, stdout contains only versioned JSON. In the example above, the shell creates `review.json` via `>`.
 
@@ -126,7 +120,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install branchweft==0.1.0
+      - run: python -m pip install branchweft==0.3.0
       - run: branchweft --base "$BASE_SHA" --html branch-report.html
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -136,6 +130,40 @@ jobs:
           path: branch-report.html
 ```
 
+## Review Delta details
+
+Both review rounds use the same **exact** base, not a newly calculated merge base. Without a base, the report lists only exact changed paths. With the original PR base, it shows four groups:
+
+| Group | Meaning |
+| --- | --- |
+| New to review | A path was not in the original base diff, but is now. |
+| Re-review | The path is in both review rounds and its committed state changed. |
+| No longer in diff | The previously changed path now matches the fixed base. |
+| Same as reviewed | The path's committed state is identical to what you reviewed. |
+
+The numbers are paths, not commits or approval decisions. Renames intentionally appear as a removed and added path. Base drift is not hidden: a non-ancestor base produces a warning. A rewritten branch is compared directly; no commit pairing is guessed. Git may need you to fetch the old reviewed commit first. Because Branchweft compares exact snapshots, reported differences can include upstream changes brought in by a rebase or merge, not only new author edits.
+
+Source patches are **opt-in** with `--with-patch`. The report shows bounded inline previews (+/− lines); oversized patches are marked truncated. Use Git for the full diff, and check exported HTML or JSON before sharing source. Plain reports include paths, refs and counts but not source text.
+
+To try patch previews outside the checkout in a POSIX shell, use a repository with at least three commits. For a real PR, substitute the last-reviewed and original base SHAs:
+
+```sh
+REVIEWED_SHA=HEAD~1
+BASE_SHA=HEAD~2
+REPORT_DIR=$(mktemp -d)
+branchweft --reviewed "$REVIEWED_SHA" --base "$BASE_SHA" --with-patch --html "$REPORT_DIR/branchweft-review.html" --open
+```
+
+On Windows, choose an existing directory outside the checkout and pass a report filename there with `--html`.
+
+| Review sample (real commits, simulated checkpoint) | Changed since review | Same as reviewed | Median |
+| --- | ---: | ---: | ---: |
+| Click | 28 | 60 | 100 ms |
+| Flask | 44 | 5 | 87 ms |
+| Rich | 2 | 8 | 39 ms |
+
+Five warm runs including analysis and writing HTML with patch previews, excluding clone/startup. [Pinned revisions](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/review-sources.json) · [raw timings](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/review-benchmarks.json) · [rebuild](https://github.com/metraflaxtech-png/branchweft/blob/main/scripts/build_review_demo.py).
+
 ## Real demos, measured locally
 
 | Preflight sample | Untracked | Unstaged | Staged | Ahead paths | Median |
@@ -144,7 +172,7 @@ jobs:
 | Click | 1 | 1 | 1 | 88 | 41 ms |
 | Rich | 1 | 1 | 1 | 10 | 84 ms |
 
-Five warm runs per sample, including analysis and writing HTML, on Linux x86_64 with Python 3.12.16 and Git 2.56.1. Excludes checkout and startup. [Raw timings](docs/preflight-benchmarks.json) · [rebuild the preflight demo](scripts/build_preflight_demo.py).
+Five warm runs per sample, including analysis and writing HTML, on Linux x86_64 with Python 3.12.16 and Git 2.56.1. Excludes checkout and startup. [Raw timings](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/preflight-benchmarks.json) · [rebuild the preflight demo](https://github.com/metraflaxtech-png/branchweft/blob/main/scripts/build_preflight_demo.py).
 
 ### Branch history
 
@@ -154,7 +182,7 @@ Five warm runs per sample, including analysis and writing HTML, on Linux x86_64 
 | [Click](https://github.com/pallets/click), 8.2.1 → 8.3.1 | 70 | 85 | 2 | 54 ms |
 | [Rich](https://github.com/Textualize/rich), v14.1.0 → v14.2.0 | 4 | 10 | 0 | 21 ms |
 
-Median of five warm runs per comparison, including analysis and HTML write, on Linux x86_64, Python 3.12.16 and Git 2.56.1. Excludes clone time. See [samples](docs/benchmarks.json), [pinned commits](docs/demo-sources.json), and the [rebuild script](scripts/build_demo.py).
+Median of five warm runs per comparison, including analysis and HTML write, on Linux x86_64, Python 3.12.16 and Git 2.56.1. Excludes clone time. See [samples](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/benchmarks.json), [pinned commits](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/demo-sources.json), and the [rebuild script](https://github.com/metraflaxtech-png/branchweft/blob/main/scripts/build_demo.py).
 
 | Question | What Branchweft reads |
 | --- | --- |
@@ -162,10 +190,10 @@ Median of five warm runs per comparison, including analysis and HTML write, on L
 | How did we get there? | Up to 120 first-parent commits by default. No blame, source upload, or working-tree changes. |
 | What if history is missing or unusually large? | The report flags missing history and omits uncertain history-only totals. The default Git scan has a four-second deadline and output caps, not a speed guarantee for every repo. |
 
-An explicit base is compared from its merge base with head when one exists. For an automatic base, the tool checks the upstream or default branch before falling back to a bounded recent window. See the [design notes](docs/design.md) for details.
+An explicit base is compared from its merge base with head when one exists. For an automatic base, the tool checks the upstream or default branch before falling back to a bounded recent window. See the [design notes](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/design.md) for details.
 
 ## Contributing
 
-Start with an [open good first issue](https://github.com/metraflaxtech-png/branchweft/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) or see the [contributor guide](CONTRIBUTING.md).
+Start with an [open good first issue](https://github.com/metraflaxtech-png/branchweft/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) or see the [contributor guide](https://github.com/metraflaxtech-png/branchweft/blob/main/CONTRIBUTING.md).
 
-[MIT](LICENSE) · Sangram More
+[MIT](https://github.com/metraflaxtech-png/branchweft/blob/main/LICENSE) · Sangram More

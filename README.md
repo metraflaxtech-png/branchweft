@@ -7,7 +7,7 @@
   <a href="https://github.com/metraflaxtech-png/branchweft/blob/main/pyproject.toml"><img alt="Zero Python runtime dependencies" src="https://img.shields.io/badge/Python_runtime_deps-0-1a7970"></a>
   <p><strong>Review only what changed.</strong></p>
   <p>A local Git CLI that shows which files changed since you last reviewed a pull request, even after a rebase.</p>
-  <p><code>pip install 'branchweft>=0.3.0'</code> · <code>uvx branchweft --reviewed HEAD~1 --open</code></p>
+  <p><code>pip install 'branchweft>=0.4.0'</code> · <code>uvx branchweft --reviewed HEAD~1 --open</code></p>
   <p><a href="https://metraflaxtech-png.github.io/branchweft/review.html"><strong>Try the Live Interactive Demo</strong></a></p>
 </div>
 
@@ -74,14 +74,14 @@ A diff tells you where a branch ended. Branchweft also shows how it got there: w
 You need Python 3.10+ and Git. No config, network calls, or Python runtime dependencies once installed. The Review Delta example uses a repository with at least two commits.
 
 ```sh
-pip install 'branchweft>=0.3.0'
+pip install 'branchweft>=0.4.0'
 cd your-repo
 branchweft --preflight --no-html    # terminal only, no report written
 branchweft --reviewed HEAD~1        # terminal + branchweft-review.html
 branchweft                         # terminal + branchweft.html
 ```
 
-Prefer a direct download? Install the [v0.3.0 wheel from GitHub Releases](https://github.com/metraflaxtech-png/branchweft/releases/download/v0.3.0/branchweft-0.3.0-py3-none-any.whl).
+Prefer a direct download? Install the [v0.4.0 wheel from GitHub Releases](https://github.com/metraflaxtech-png/branchweft/releases/download/v0.4.0/branchweft-0.4.0-py3-none-any.whl).
 
 Add `--open` to an HTML-generating command to try opening the report in your default browser. Run preflight first: HTML reports written inside the checkout can appear as untracked paths on later preflight runs. For HTML, run `branchweft --preflight` (writes `branchweft-preflight.html`) or choose a report path outside the checkout with `--html`. Use `branchweft --preflight --json` for a structured snapshot (see the [Preflight JSON format](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/preflight-json.md)). **Ahead** uses the shared base of HEAD and the local upstream. It is not what a remote currently knows or a dry-run push. Renames are shown by their two paths; dirty files inside submodules are not scanned. If Git hits the deadline or scan cap, the command fails explicitly rather than claiming the worktree is clean.
 
@@ -128,7 +128,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install branchweft==0.3.0
+      - run: python -m pip install branchweft==0.4.0
       - run: branchweft --base "$BASE_SHA" --html branch-report.html
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -203,5 +203,21 @@ class ReviewTests(unittest.TestCase):
             main([str(self.repo), "--reviewed", base, "--preflight"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_combined_patch_budget_truncates_later_file(self):
+        from unittest import mock
+
+        from branchweft import review
+
+        self.commit("base")
+        self.write("first.txt", "a\n" * 3000)
+        self.write("second.txt", "b\n" * 3000)
+        self.commit("large")
+        with mock.patch.object(review, "TOTAL_PATCH_LIMIT", 10_000):
+            report = review_delta(self.repo, reviewed="HEAD~1", with_patch=True)
+        patches = {row["path"]: row["patch"] for row in report["files"]}
+        self.assertFalse(patches["first.txt"]["truncated"])
+        self.assertTrue(patches["second.txt"]["truncated"])
+        kept = sum(len(patch["text"].encode()) for patch in patches.values())
+        self.assertLessEqual(kept, 10_000)
+        self.assertTrue(any("truncated" in warning for warning in report["warnings"]))
+if __name__ == "__main__":    unittest.main()

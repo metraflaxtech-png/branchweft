@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from branchweft.cli import main
 
@@ -155,3 +156,17 @@ class MarkTests(unittest.TestCase):
         self.assertIn("locked by another writer", self.mark()[2])
         self.assertEqual(lock.read_text(), "another writer")
         self.assertFalse(self.mark_file().exists())
+
+    def test_full_mark_file_preserves_existing_checkpoint(self):
+        self.assertEqual(self.mark()[0], 0)
+        path = self.mark_file()
+        saved = path.read_bytes()
+        refs = self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks")
+        with patch("branchweft.marks._MAX_MARK_BYTES", len(saved)):
+            code, _, err = self.mark("--key", "new")
+            self.assertEqual(code, 2)
+            self.assertIn("Local mark file is full", err)
+            self.assertEqual(path.read_bytes(), saved)
+            self.assertEqual(self.compare()[0], 0)
+            self.assertFalse(path.with_name(path.name + ".lock").exists())
+            self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)

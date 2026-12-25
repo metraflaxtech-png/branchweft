@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .engine import AnalysisError, _Git, _SHA, _decode
 
+_MAX_MARK_BYTES = 1024 * 1024
+
 
 def _location(git, key):
     if key is None:
@@ -39,11 +41,11 @@ def _read(path):
         raise AnalysisError("Refusing to use a symlink as the local mark file.")
     try:
         with path.open("rb") as reader:
-            raw = reader.read(1024 * 1024 + 1)
+            raw = reader.read(_MAX_MARK_BYTES + 1)
     except FileNotFoundError:
         return {}
     try:
-        if len(raw) > 1024 * 1024:
+        if len(raw) > _MAX_MARK_BYTES:
             raise ValueError("mark file is too large")
         marks = json.loads(raw)
         if not isinstance(marks, dict) or any(
@@ -74,8 +76,10 @@ def save_mark(repo=".", *, ref="HEAD", key=None, timeout=4.0):
         with writer:
             marks = _read(path)
             marks[slot] = sha
-            json.dump(marks, writer, ensure_ascii=True, sort_keys=True, indent=2)
-            writer.write("\n")
+            payload = json.dumps(marks, ensure_ascii=True, sort_keys=True, indent=2) + "\n"
+            if len(payload.encode("utf-8")) > _MAX_MARK_BYTES:
+                raise AnalysisError("Local mark file is full; no marks were changed.")
+            writer.write(payload)
         # Avoid running a repository's reference-transaction hooks. This is a
         # private checkpoint, not a branch, tag, or worktree/index edit.
         git.run("-c", "core.hooksPath=/dev/null", "update-ref", pin, sha)

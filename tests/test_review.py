@@ -220,4 +220,34 @@ class ReviewTests(unittest.TestCase):
         kept = sum(len(patch["text"].encode()) for patch in patches.values())
         self.assertLessEqual(kept, 10_000)
         self.assertTrue(any("truncated" in warning for warning in report["warnings"]))
-if __name__ == "__main__":    unittest.main()
+        
+    def test_row_cap_keeps_totals_complete(self):
+        from unittest import mock
+
+        from branchweft import review
+
+        for name in ("revised1", "revised2", "dropped", "same1", "same2"):
+            self.write(name, "base\n")
+            base = self.commit("base")
+        for name in ("revised1", "revised2", "dropped"):
+            self.write(name, "reviewed\n")
+        reviewed = self.commit("reviewed")
+        self.write("revised1", "final\n")
+        self.write("revised2", "final\n")
+        self.write("dropped", "base\n")
+        self.write("new", "new\n")
+        head = self.commit("current")
+        with mock.patch.object(review, "ROW_LIMIT", 2):
+            report = review_delta(self.repo, reviewed=reviewed, head=head, base=base)
+        self.assertEqual(len(report["files"]), 2)
+        self.assertTrue(all(row["group"] != "unchanged" for row in report["files"]))
+        self.assertEqual(report["counts"], {"revised": 2, "new": 1, "dropped": 1, "unchanged": 2})
+        self.assertEqual(report["summary"]["changed"], 4)
+        self.assertEqual(report["summary"]["current_paths"], 3)
+        self.assertEqual(report["summary"]["previous_paths"], 3)
+        self.assertEqual(report["summary"]["added"], 4)
+        self.assertEqual(report["summary"]["deleted"], 3)
+        self.assertTrue(any("Showing 2 of 6 paths" in w for w in report["warnings"]))
+
+
+if __name__ == "__main__":

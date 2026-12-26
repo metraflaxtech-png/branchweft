@@ -9,6 +9,7 @@
   <p>A local Git CLI that shows which files changed since you last reviewed a pull request, even after a rebase.</p>
   <p><code>pip install &quot;branchweft>=0.5.0&quot;</code> · <code>uvx branchweft --reviewed HEAD~1 --open</code></p>
   <p><a href="https://metraflaxtech-png.github.io/branchweft/review.html"><strong>Try the Live Interactive Demo</strong></a></p>
+  <a href="https://github.com/metraflaxtech-png/branchweft/blob/main/docs/rebase-case-study.md"><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/rebase-review.gif" alt="Review checkpoint saved before a rebase; the whole PR diff has 10 files, but Branchweft shows two changed paths: src/parse.py and tests/test_parse.py." width="768"></a>
 </div>
 
 From a Git checkout with at least two commits, try:
@@ -44,6 +45,8 @@ For optional Bash completion, source the script from a local checkout: `source s
 | `git diff A..B` (PR base to current head) | The whole branch diff again. You can compare review checkpoints directly, but the diff does not group paths against a fixed PR base. |
 | GitHub's changes since your last review | A commit-based review filter inside GitHub, not the four fixed-base path groups. |
 | Branchweft | Local comparison of exact snapshots, even after a rebase; with a fixed base, paths are grouped as new to review, re-review, no longer in diff, or same as reviewed. |
+
+[Reproduce the rebase case study](https://github.com/metraflaxtech-png/branchweft/blob/main/docs/rebase-case-study.md): 10 files in the whole PR diff, 2 changed paths since the saved review mark, and 8 unchanged PR paths.
 
 [Explore the Click demo](https://metraflaxtech-png.github.io/branchweft/review.html): a simulated review checkpoint in a real release range shows 28 changed paths and 60 still identical to the reviewed snapshot. Switch to Flask to see paths restored to the base.
 

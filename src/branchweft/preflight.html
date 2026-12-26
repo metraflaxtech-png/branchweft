@@ -47,7 +47,7 @@ const L={untracked:['Untracked','This path is not in the index.'],unstaged:['Uns
 const PAGE=40;
 let chosen=0, filter='all', selected=null, page=0, rendered=[];
 function choose(i){chosen=i;filter='all';selected=null;page=0;$('search').value='';draw()}
-function setFilter(lane){filter=lane;page=0;selected=null;updateButtons();paths()}
+function setFilter(lane){filter=lane;page=0;selected=null;updateButtons();paths()} $('clear-filters').onclick=()=>{filter='all';selected=null;page=0;$('search').value='';updateButtons();paths()};
 function updateButtons(){for(const node of $('cards').children)node.setAttribute('aria-pressed',String(node.dataset.lane===filter));$('all').setAttribute('aria-pressed',String(filter==='all'));$('both').setAttribute('aria-pressed',String(filter==='both'))}
 function pathLabel(path){return path.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))}
 function draw(){

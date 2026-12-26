@@ -173,3 +173,35 @@ class PreflightTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(main([str(self.repo), "--preflight", "--html", str(html)]), 0)
         self.assertIn("Know what you’re committing.", html.read_text(encoding="utf-8"))
+
+    def test_row_cap_keeps_lane_counts_complete(self):
+        from unittest import mock
+
+        from branchweft import preflight as preflight_module
+
+        for name in ("staged.txt", "both.txt", "unstaged.txt"):
+            self.put(name, "base\n")
+        self.baseline()
+        self.put("staged.txt", "staged\n")
+        self.put("both.txt", "staged\n")
+        self.git("add", "staged.txt", "both.txt")
+        self.put("both.txt", "edited again\n")
+        self.put("unstaged.txt", "unstaged\n")
+        self.put("untracked1.txt", "new\n")
+        self.put("untracked2.txt", "new\n")
+        with mock.patch.object(preflight_module, "ROW_LIMIT", 2):
+            report = preflight(self.repo)
+        self.assertEqual(len(report["files"]), 2)
+        self.assertEqual(report["files"][0]["path"], "both.txt")
+        self.assertEqual(
+            set(report["files"][0]["lanes"]), {"staged", "unstaged"}
+        )
+        self.assertEqual(
+            report["counts"],
+            dict(staged=2, unstaged=2, untracked=2, ahead=0),
+        )
+        self.assertEqual(report["overlap"], 1)
+        self.assertEqual(report["conflicts"], 0)
+        self.assertTrue(
+            any("Showing 2 of 5 paths" in w for w in report["warnings"])
+        )

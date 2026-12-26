@@ -170,3 +170,30 @@ class MarkTests(unittest.TestCase):
             self.assertEqual(self.compare()[0], 0)
             self.assertFalse(path.with_name(path.name + ".lock").exists())
             self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+
+    def test_list_marks_sorted_and_read_only(self):
+        self.assertEqual(self.mark()[0], 0)
+        self.assertEqual(self.mark("--key", "zeta")[0], 0)
+        self.assertEqual(self.mark("--key", "alpha")[0], 0)
+        before = self.mark_file().read_bytes()
+        head_before = self.git("rev-parse", "HEAD")
+        code, out, err = self.mark("--list")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(
+            out.splitlines(),
+            [
+                f"branch main: {self.base}",
+                f"named alpha: {self.base}",
+                f"named zeta: {self.base}",
+            ],
+        )
+        self.assertEqual(self.mark_file().read_bytes(), before)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head_before)
+
+    def test_list_marks_empty_state(self):
+        code, out, err = self.mark("--list")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "No saved review marks.\n")
+        self.assertEqual(err, "")
+        self.assertFalse(self.mark_file().exists())

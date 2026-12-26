@@ -1,11 +1,12 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from branchweft.cli import main, render_report, summary, write_report
 
@@ -58,6 +59,29 @@ class CLITests(unittest.TestCase):
             self.assertEqual(main(["project", "--no-html", "--base", "one", "--head", "two"]), 0)
         self.assertIn("1 history-only", captured.getvalue())
         scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
+
+    def test_preflight_rejects_an_explicit_head_before_scanning(self):
+        with patch("branchweft.cli.preflight", return_value={}) as scan, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["--preflight", "--json"]), 0)
+            scan.assert_called_once()
+            for head in ("HEAD", "other"):
+                with self.subTest(head=head), contextlib.redirect_stderr(io.StringIO()):
+                    scan.reset_mock()
+                    with self.assertRaises(SystemExit) as error:
+                        main(["--preflight", "--json", "--head", head])
+                    self.assertEqual(error.exception.code, 2)
+                    scan.assert_not_called()
+
+    def test_history_and_review_head(self):
+        for mode, engine in [([], "analyze"), (["--reviewed", "base"], "review_delta")]:
+            for options, expected in [([], "HEAD"), (["--head", "topic"], "topic")]:
+                with (
+                    self.subTest(mode=mode, options=options),
+                    patch("branchweft.cli." + engine, return_value={}) as scan,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(main([*mode, *options, "--json"]), 0)
+                    self.assertEqual(scan.call_args.kwargs["head"], expected)
 
     def test_summary_color_modes(self):
         cases = [
@@ -118,6 +142,63 @@ class CLITests(unittest.TestCase):
         self.assertEqual(json.loads(stdout.getvalue()), fixture())
         self.assertIn("could not launch a browser", stderr.getvalue())
 
+    def test_html_filenames_by_report_mode(self):
+        preflight_report = {
+            "schema_version": 1,
+            "kind": "preflight",
+            "repo": ".",
+            "branch": "main",
+            "ahead_note": None,
+            "counts": {"untracked": 0, "unstaged": 0, "staged": 0, "ahead": 0},
+            "overlap": 0,
+            "files": [],
+            "warnings": [],
+        }
+        review_report = {
+            "schema_version": 1,
+            "kind": "review_delta",
+            "repo": ".",
+            "reviewed": {"label": "HEAD~1", "sha": "a" * 40},
+            "head": {"label": "HEAD", "sha": "b" * 40},
+            "summary": {"changed": 0, "added": 0, "deleted": 0},
+            "base": None,
+            "files": [],
+            "warnings": [],
+        }
+        modes = (
+            ([], "analyze", fixture(), "branchweft.html"),
+            (["--preflight"], "preflight", preflight_report, "branchweft-preflight.html"),
+            (["--reviewed", "HEAD~1"], "review_delta", review_report, "branchweft-review.html"),
+        )
+        previous_dir = Path.cwd()
+        for mode_args, backend_name, report, default_filename in modes:
+            policies = (
+                ([], default_filename),
+                (["--html", "custom.html"], "custom.html"),
+                (["--json"], None),
+            )
+            for output_args, filename in policies:
+                with self.subTest(mode=backend_name, output=output_args):
+                    with tempfile.TemporaryDirectory() as directory:
+                        try:
+                            os.chdir(directory)
+                            stdout = io.StringIO()
+                            with (
+                                patch(f"{main.__module__}.{backend_name}", return_value=report) as backend,
+                                patch("branchweft.cli.webbrowser.open") as browser,
+                                contextlib.redirect_stdout(stdout),
+                            ):
+                                exit_code = main([*mode_args, *output_args])
+                            self.assertEqual(exit_code, 0)
+                            backend.assert_called_once()
+                            browser.assert_not_called()
+                            expected = {filename} if filename is not None else set()
+                            self.assertEqual({path.name for path in Path.cwd().iterdir()}, expected)
+                            if filename is None:
+                                self.assertEqual(json.loads(stdout.getvalue()), report)
+                        finally:
+                            os.chdir(previous_dir)
+
     def test_summary_escapes_terminal_controls(self):
         data = fixture()
         data["files"][0]["path"] = "first\x1b[31m\nsecond"
@@ -125,10 +206,35 @@ class CLITests(unittest.TestCase):
         self.assertIn(r"first\x1b[31m\nsecond", out)
         self.assertNotIn("\x1b", out)
 
+    def test_report_and_mark_pass_through_valid_timeouts(self):
+        for value in ("0.2", "1.25", "29.75", "30"):
+            with (
+                self.subTest(value=value),
+                patch("branchweft.cli.analyze", return_value=fixture()) as scan,
+                patch("branchweft.cli.save_mark", return_value=("main", "abc")) as mark,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(main(["--no-html", "--timeout", value]), 0)
+                self.assertEqual(main(["mark", "--timeout", value]), 0)
+                scan.assert_called_once_with(".", base=None, head="HEAD", max_commits=120, timeout=float(value))
+                mark.assert_called_once_with(".", ref="HEAD", key=None, timeout=float(value))
+
     def test_bad_timeout_is_usage_error(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
-            main(["--timeout", "nan"])
-        self.assertEqual(exc.exception.code, 2)
+        for mode in (["--no-html"], ["mark"]):
+            for value in ("0.199", "30.001", "oops", "nan", "inf", "-inf"):
+                with (
+                    self.subTest(mode=mode, value=value),
+                    patch.multiple(
+                        "branchweft.cli", analyze=DEFAULT, preflight=DEFAULT, review_delta=DEFAULT,
+                        load_mark=DEFAULT, save_mark=DEFAULT, list_marks=DEFAULT,
+                    ) as operations,
+                    contextlib.redirect_stderr(io.StringIO()),
+                ):
+                    with self.assertRaises(SystemExit) as exc:
+                        main([*mode, f"--timeout={value}"])
+                    self.assertEqual(exc.exception.code, 2)
+                    for operation in operations.values():
+                        operation.assert_not_called()
 
     def test_demo_matches_the_report_template(self):
         demo = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(

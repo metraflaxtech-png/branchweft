@@ -139,10 +139,14 @@ def terminal(report, *, color, limit, plain):
         "  ".join(f"{tint('—' if lane == 'ahead' and report['ahead_note'] else report['counts'][lane], code)} {LABELS[lane].lower()}"
                   for lane, code in zip(LANES, ("35", "33", "32", "36"))),
     ]
+    if report.get("conflicts"):
+        lines.append(tint(f"{report['conflicts']} conflicted path(s) need resolution before committing.", "1;31"))
     if report["overlap"]:
         lines.append(tint(f"{report['overlap']} path(s) staged and edited again; only the staged version enters the commit.", "1;33"))
     for file in report["files"][:limit]:
         present = " · ".join(LABELS[lane].lower() for lane in LANES if lane in file["lanes"])
+        if file.get("conflict"):
+            present = f"{present} · unmerged" if present else "unmerged"
         lines.append(f"  {plain(file['path'])}  [{present}]")
     if report["ahead_note"]:
         lines.append(f"  Ahead: {report['ahead_note']}")

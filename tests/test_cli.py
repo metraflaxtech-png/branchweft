@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import tempfile
@@ -117,6 +118,63 @@ class CLITests(unittest.TestCase):
             self.assertTrue(out.is_file())
         self.assertEqual(json.loads(stdout.getvalue()), fixture())
         self.assertIn("could not launch a browser", stderr.getvalue())
+
+    def test_html_filenames_by_report_mode(self):
+        preflight_report = {
+            "schema_version": 1,
+            "kind": "preflight",
+            "repo": ".",
+            "branch": "main",
+            "ahead_note": None,
+            "counts": {"untracked": 0, "unstaged": 0, "staged": 0, "ahead": 0},
+            "overlap": 0,
+            "files": [],
+            "warnings": [],
+        }
+        review_report = {
+            "schema_version": 1,
+            "kind": "review_delta",
+            "repo": ".",
+            "reviewed": {"label": "HEAD~1", "sha": "a" * 40},
+            "head": {"label": "HEAD", "sha": "b" * 40},
+            "summary": {"changed": 0, "added": 0, "deleted": 0},
+            "base": None,
+            "files": [],
+            "warnings": [],
+        }
+        modes = (
+            ([], "analyze", fixture(), "branchweft.html"),
+            (["--preflight"], "preflight", preflight_report, "branchweft-preflight.html"),
+            (["--reviewed", "HEAD~1"], "review_delta", review_report, "branchweft-review.html"),
+        )
+        previous_dir = Path.cwd()
+        for mode_args, backend_name, report, default_filename in modes:
+            policies = (
+                ([], default_filename),
+                (["--html", "custom.html"], "custom.html"),
+                (["--json"], None),
+            )
+            for output_args, filename in policies:
+                with self.subTest(mode=backend_name, output=output_args):
+                    with tempfile.TemporaryDirectory() as directory:
+                        try:
+                            os.chdir(directory)
+                            stdout = io.StringIO()
+                            with (
+                                patch(f"{main.__module__}.{backend_name}", return_value=report) as backend,
+                                patch("branchweft.cli.webbrowser.open") as browser,
+                                contextlib.redirect_stdout(stdout),
+                            ):
+                                exit_code = main([*mode_args, *output_args])
+                            self.assertEqual(exit_code, 0)
+                            backend.assert_called_once()
+                            browser.assert_not_called()
+                            expected = {filename} if filename is not None else set()
+                            self.assertEqual({path.name for path in Path.cwd().iterdir()}, expected)
+                            if filename is None:
+                                self.assertEqual(json.loads(stdout.getvalue()), report)
+                        finally:
+                            os.chdir(previous_dir)
 
     def test_summary_escapes_terminal_controls(self):
         data = fixture()

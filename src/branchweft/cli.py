@@ -165,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--with-patch", action="store_true", help="include bounded source patch previews in a review-delta report")
     parser.add_argument("--base", help="explicit base ref (exact snapshot in review-delta mode)")
     parser.add_argument("--head", default="HEAD", help="head ref (default: HEAD)")
-    parser.add_argument("--max-commits", type=_bounded_int, default=120, metavar="N", help="history window, 1–500")
+    parser.add_argument("--max-commits", type=_bounded_int, default=None, metavar="N", help="history window, 1–500")
     parser.add_argument("--timeout", type=_timeout, default=4.0, metavar="SECONDS", help="analysis deadline")
     parser.add_argument("--top", type=int, default=10, metavar="N", help="terminal file rows, 0 for none")
     parser.add_argument("--html", type=Path, metavar="PATH", help="HTML output (default: branchweft.html)")
@@ -179,14 +179,14 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--top must not be negative")
     if args.no_html and (args.html or args.open):
         parser.error("--no-html cannot be combined with --html or --open")
-    if args.preflight and (args.base or args.head != "HEAD" or args.max_commits != 120):
+    if args.preflight and (args.base or args.head != "HEAD" or args.max_commits is not None):
         parser.error("--preflight uses the current worktree and cannot take a history range")
     review_mode = args.reviewed is not None or args.since_mark
     if args.key is not None and not args.since_mark:
         parser.error("--key requires --since-mark")
     if args.with_patch and not review_mode:
         parser.error("--with-patch requires --reviewed or --since-mark")
-    if review_mode and args.max_commits != 120:
+    if review_mode and args.max_commits is not None:
         parser.error("--reviewed and --since-mark compare exact snapshots, not a history window")
     default_output = Path("branchweft-preflight.html" if args.preflight else
                           "branchweft-review.html" if review_mode else "branchweft.html")
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
             reviewed = load_mark(args.repo, key=args.key, timeout=args.timeout) if args.since_mark else args.reviewed
             report = review_delta(args.repo, reviewed=reviewed, head=args.head, base=args.base, timeout=args.timeout, with_patch=args.with_patch)
         else:
-            report = analyze(args.repo, base=args.base, head=args.head, max_commits=args.max_commits, timeout=args.timeout)
+            report = analyze(args.repo, base=args.base, head=args.head, max_commits=120 if args.max_commits is None else args.max_commits, timeout=args.timeout)
         if output is not None:
             write_report(output, [report], force=args.force)
     except (AnalysisError, OSError, ValueError) as exc:

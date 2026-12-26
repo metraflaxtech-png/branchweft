@@ -116,6 +116,14 @@ class CLITests(unittest.TestCase):
         self.assertIn("base -> head", output)
         self.assertIn(r"\u96ea.txt", output)
 
+    def test_json_ignores_terminal_row_limit_and_forced_color(self):
+        captured = io.StringIO()
+        with patch("branchweft.cli.analyze", return_value=fixture()), contextlib.redirect_stdout(captured):
+            self.assertEqual(main(["--json", "--top", "0", "--color", "always"]), 0)
+        output = captured.getvalue()
+        self.assertNotIn("\x1b", output)
+        self.assertEqual(json.loads(output), fixture())
+
     def test_json_stdout_stays_machine_readable_with_html(self):
         captured = io.StringIO()
         with tempfile.TemporaryDirectory() as temp:

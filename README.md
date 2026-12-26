@@ -104,6 +104,8 @@ Review Delta also supports [`--json`](https://github.com/metraflaxtech-png/branc
 
 With `--json`, stdout contains only versioned JSON. In the example above, the shell creates `review.json` via `>`.
 
+`--top` and `--color` affect only the terminal summary. JSON output and the data embedded in HTML keep every row without terminal colors.
+
 | Command | What happens on disk |
 | --- | --- |
 | `branchweft --json` | Writes no files. |

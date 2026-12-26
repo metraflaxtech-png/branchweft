@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from branchweft.cli import main
+from branchweft.engine import BranchweftError, _Git
 
 
 @unittest.skipUnless(shutil.which("git"), "requires Git")
@@ -170,3 +171,25 @@ class MarkTests(unittest.TestCase):
             self.assertEqual(self.compare()[0], 0)
             self.assertFalse(path.with_name(path.name + ".lock").exists())
             self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+
+
+    def test_failed_ref_update_preserves_existing_marks(self):
+        self.assertEqual(self.mark()[0], 0)
+        path = self.mark_file()
+        saved = path.read_bytes()
+        refs = self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks")
+        head = self.commit("next.txt", "next\n")
+        real_run = _Git.run
+        def failing_run(git, *args, **kwargs):
+            if args and args[0] == "update-ref":
+                raise BranchweftError("simulated ref update failure")
+            return real_run(git, *args, **kwargs)
+        with patch.object(_Git, "run", failing_run):
+            code, _, err = self.mark("--key", "new")
+        self.assertEqual(code, 2)
+        self.assertIn("simulated ref update failure", err)
+        self.assertEqual(path.read_bytes(), saved)
+        self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+        self.assertFalse(path.with_name(path.name + ".lock").exists())
+        self.assertEqual(self.mark("--key", "new")[0], 0)
+        self.assertEqual(json.loads(self.compare("--key", "new")[1])["reviewed"]["sha"], head)

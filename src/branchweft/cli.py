@@ -38,6 +38,8 @@ def render_report(reports: list[dict]) -> str:
 def write_report(path: Path, reports: list[dict], *, force: bool = False) -> None:
     """Atomically replace a generated report, but protect unrelated files."""
     path = path.expanduser()
+    if not path.parent.is_dir():
+        raise OSError(f"parent directory does not exist: {path.parent} (for {path}); create it first or choose another --html path")
     if path.is_symlink():
         raise OSError(f"refusing to replace a symlink: {path}")
     if path.exists() and not force:

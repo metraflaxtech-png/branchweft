@@ -27,7 +27,9 @@ branchweft mark  # after reviewing the new version
 
 For a real PR using an explicit checkpoint instead, replace the placeholder in `branchweft --reviewed <last-reviewed-sha> --open` with the commit you last reviewed. Add `--base <fixed-pr-base-sha>` to group paths against the original PR base.
 
-The local CLI never fetches or writes the Git index. The optional GitHub Action can fetch missing review commits.
+The local CLI never fetches or writes the Git index.
+
+Optional Bash completion is available in `completions/branchweft.bash`: source it in your shell, or copy it into your bash-completion completions directory. The optional GitHub Action can fetch missing review commits.
 
 <div align="center">
   <a href="https://metraflaxtech-png.github.io/branchweft/review.html"><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/review-hero.png" alt="Branchweft Review Delta compares two Click commits, showing 28 changed paths and 60 unchanged since review." width="800"></a>

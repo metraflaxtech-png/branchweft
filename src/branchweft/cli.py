@@ -155,7 +155,8 @@ def main(argv: list[str] | None = None) -> int:
         prog="branchweft", description="See the work a Git branch did, not just the diff it left behind.",
         epilog="Save a review checkpoint with branchweft mark [REF]; run branchweft mark --help for options.",
     )
-    parser.add_argument("repo", nargs="?", default=".", help="path to a local Git repository")
+    parser.add_argument("repo", nargs="?", default=None, help="path to a local Git repository")
+    parser.add_argument("--repo", dest="repo_named", metavar="PATH", help="path to a local Git repository (named alternative to the positional checkout)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preflight", action="store_true", help="compare untracked, unstaged, staged and ahead paths")
@@ -175,6 +176,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="replace an existing non-Branchweft output file")
     parser.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     args = parser.parse_args(argv)
+    if args.repo and args.repo_named:
+        parser.error("give the checkout either positionally or with --repo, not both")
+    args.repo = args.repo_named or args.repo or "."
     if args.top < 0:
         parser.error("--top must not be negative")
     if args.no_html and (args.html or args.open):

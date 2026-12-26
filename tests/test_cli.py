@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from branchweft.cli import main, render_report, summary, write_report
 
@@ -125,10 +125,35 @@ class CLITests(unittest.TestCase):
         self.assertIn(r"first\x1b[31m\nsecond", out)
         self.assertNotIn("\x1b", out)
 
+    def test_report_and_mark_pass_through_valid_timeouts(self):
+        for value in ("0.2", "1.25", "29.75", "30"):
+            with (
+                self.subTest(value=value),
+                patch("branchweft.cli.analyze", return_value=fixture()) as scan,
+                patch("branchweft.cli.save_mark", return_value=("main", "abc")) as mark,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(main(["--no-html", "--timeout", value]), 0)
+                self.assertEqual(main(["mark", "--timeout", value]), 0)
+                scan.assert_called_once_with(".", base=None, head="HEAD", max_commits=120, timeout=float(value))
+                mark.assert_called_once_with(".", ref="HEAD", key=None, timeout=float(value))
+
     def test_bad_timeout_is_usage_error(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
-            main(["--timeout", "nan"])
-        self.assertEqual(exc.exception.code, 2)
+        for mode in (["--no-html"], ["mark"]):
+            for value in ("0.199", "30.001", "oops", "nan", "inf", "-inf"):
+                with (
+                    self.subTest(mode=mode, value=value),
+                    patch.multiple(
+                        "branchweft.cli", analyze=DEFAULT, preflight=DEFAULT, review_delta=DEFAULT,
+                        load_mark=DEFAULT, save_mark=DEFAULT, list_marks=DEFAULT,
+                    ) as operations,
+                    contextlib.redirect_stderr(io.StringIO()),
+                ):
+                    with self.assertRaises(SystemExit) as exc:
+                        main([*mode, f"--timeout={value}"])
+                    self.assertEqual(exc.exception.code, 2)
+                    for operation in operations.values():
+                        operation.assert_not_called()
 
     def test_demo_matches_the_report_template(self):
         demo = (Path(__file__).resolve().parents[1] / "docs" / "index.html").read_text(

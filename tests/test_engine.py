@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from branchweft.engine import AnalysisError, analyze
 
@@ -290,6 +291,42 @@ class EngineTests(unittest.TestCase):
             self.assertEqual([row["sha"] for row in explicit["commits"]], [head])
             row = explicit["files"][0]
             self.assertEqual((row["path"], row["added"], row["deleted"]), ("tracked.txt", 1, 0))
+
+    def test_explicit_scan_ignores_other_checkout_git_environment(self):
+        self.write("shared", "base\n")
+        self.commit("base")
+        self.git("checkout", "-qb", "topic")
+        self.write("alpha", "repo a\n")
+        self.commit("alpha")
+        expected = analyze(self.repo)
+        other_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(other_tmp.cleanup)
+        other = Path(other_tmp.name)
+        def git_other(*args):
+            return subprocess.run(["git", "-C", str(other), *args], check=True, capture_output=True)
+        git_other("init", "-q", "-b", "main")
+        git_other("config", "user.name", "Test")
+        git_other("config", "user.email", "test@example.invalid")
+        (other / "beta").write_text("repo b\n")
+        git_other("add", "-A")
+        git_other("commit", "-qm", "beta")
+        index_a = (self.repo / ".git" / "index").read_bytes()
+        index_b = (other / ".git" / "index").read_bytes()
+        worktree_a = (self.repo / "alpha").read_bytes()
+        worktree_b = (other / "beta").read_bytes()
+        hostile = {
+            "GIT_DIR": str(other / ".git"),
+            "GIT_WORK_TREE": str(other),
+            "GIT_INDEX_FILE": str(other / ".git" / "index"),
+        }
+        with patch.dict(os.environ, hostile):
+            result = analyze(self.repo)
+        self.assertEqual(result, expected)
+        self.assertEqual([row["path"] for row in result["files"]], ["alpha"])
+        self.assertEqual((self.repo / ".git" / "index").read_bytes(), index_a)
+        self.assertEqual((other / ".git" / "index").read_bytes(), index_b)
+        self.assertEqual((self.repo / "alpha").read_bytes(), worktree_a)
+        self.assertEqual((other / "beta").read_bytes(), worktree_b)
 
 
 if __name__ == "__main__":

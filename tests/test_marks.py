@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from branchweft.cli import main
+from branchweft.engine import AnalysisError, _Git
 
 
 @unittest.skipUnless(shutil.which("git"), "requires Git")
@@ -170,3 +171,97 @@ class MarkTests(unittest.TestCase):
             self.assertEqual(self.compare()[0], 0)
             self.assertFalse(path.with_name(path.name + ".lock").exists())
             self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+
+    def test_mark_key_length_boundary(self):
+        key = "k" * 200
+        self.assertEqual(self.mark("--key", key)[0], 0)
+        code, out, _ = self.compare("--key", key)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["reviewed"]["sha"], self.base)
+
+    def test_invalid_mark_keys_are_rejected_without_changes(self):
+        self.assertEqual(self.mark()[0], 0)
+        path = self.mark_file()
+        saved = path.read_bytes()
+        refs = self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks")
+        for key in ("", "   ", "bad\x01key", "k" * 201):
+            with self.subTest(key=repr(key)):
+                code, _, err = self.mark("--key", key)
+                self.assertEqual(code, 2)
+                self.assertIn("A mark key must be", err)
+                self.assertEqual(path.read_bytes(), saved)
+                self.assertEqual(self.compare()[0], 0)
+                self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+                self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_list_marks_sorted_and_read_only(self):
+        self.assertEqual(self.mark()[0], 0)
+        self.assertEqual(self.mark("--key", "zeta")[0], 0)
+        self.assertEqual(self.mark("--key", "alpha")[0], 0)
+        before = self.mark_file().read_bytes()
+        head_before = self.git("rev-parse", "HEAD")
+        refs_before = self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks")
+        index_before = (self.repo / ".git/index").read_bytes()
+        code, out, err = self.mark("--list")
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        self.assertEqual(
+            out.splitlines(),
+            [
+                f"branch main: {self.base}",
+                f"named alpha: {self.base}",
+                f"named zeta: {self.base}",
+            ],
+        )
+        self.assertEqual(self.mark_file().read_bytes(), before)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head_before)
+        self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs_before)
+        self.assertEqual((self.repo / ".git/index").read_bytes(), index_before)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_list_marks_empty_state(self):
+        code, out, err = self.mark("--list")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "No saved review marks.\n")
+        self.assertEqual(err, "")
+        self.assertFalse(self.mark_file().exists())
+
+    def test_list_rejects_save_arguments_without_writing(self):
+        self.assertEqual(self.mark()[0], 0)
+        saved = self.mark_file().read_bytes()
+        refs = self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks")
+        index = (self.repo / ".git/index").read_bytes()
+        for args in (["--list", "HEAD"], ["--list", "--key", "x"]):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()) as err:
+                with self.assertRaises(SystemExit) as caught:
+                    main(["mark", "--repo", str(self.repo), *args])
+                self.assertEqual(caught.exception.code, 2)
+                self.assertIn("--list cannot be combined", err.getvalue())
+                self.assertEqual(self.mark_file().read_bytes(), saved)
+                self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+                self.assertEqual((self.repo / ".git/index").read_bytes(), index)
+
+    def test_failed_ref_update_preserves_existing_marks(self):
+        self.assertEqual(self.mark()[0], 0)
+        path = self.mark_file()
+        saved = path.read_bytes()
+        refs = self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks")
+        head = self.commit("next.txt", "next\n")
+        index = (self.repo / ".git/index").read_bytes()
+        real_run = _Git.run
+        def failing_run(git, *args, **kwargs):
+            if args[:3] == ("-c", "core.hooksPath=/dev/null", "update-ref"):
+                raise AnalysisError("simulated ref update failure")
+            return real_run(git, *args, **kwargs)
+        with patch.object(_Git, "run", failing_run):
+            code, _, err = self.mark("--key", "new")
+        self.assertEqual(code, 2)
+        self.assertIn("simulated ref update failure", err)
+        self.assertEqual(path.read_bytes(), saved)
+        self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+        self.assertEqual(self.compare()[0], 0)
+        self.assertFalse(path.with_name(path.name + ".lock").exists())
+        self.assertEqual((self.repo / ".git/index").read_bytes(), index)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.mark("--key", "new")[0], 0)
+        self.assertEqual(json.loads(self.compare("--key", "new")[1])["reviewed"]["sha"], head)

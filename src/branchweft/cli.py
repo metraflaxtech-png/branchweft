@@ -14,7 +14,7 @@ from importlib.resources import files
 
 from . import __version__
 from .engine import AnalysisError, analyze
-from .marks import load_mark, save_mark
+from .marks import list_marks, load_mark, save_mark
 from .preflight import preflight, terminal as preflight_summary
 from .review import review_delta, terminal as review_summary
 
@@ -107,6 +107,9 @@ def summary(report: dict, *, color: bool, limit: int) -> str:
                 path = f"{plain(hit['old_path'])} → {path}"
             tag = paint("history only", "35") if not hit["net"] else paint(plain(hit["status"]), "36")
             lines.append(f"  {hit['touches']:>3}  {path}  [{tag}]")
+        omitted = len(order) - limit
+        if omitted > 0:
+            lines.append(f"  ... {omitted} more path{'s' if omitted != 1 else ''} omitted by --top")
     lines.extend(f"  Note: {plain(w)}" for w in report.get("warnings", []))
     return "\n".join(lines)
 
@@ -135,13 +138,23 @@ def _mark_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="branchweft mark", description="Save a local review checkpoint for this branch or a named key.",
     )
-    parser.add_argument("ref", nargs="?", default="HEAD", help="local commit to mark (default: HEAD)")
+    parser.add_argument("ref", nargs="?", default=None, help="local commit to mark (default: HEAD)")
     parser.add_argument("--repo", default=".", help="path to a local Git repository")
     parser.add_argument("--key", metavar="NAME", help="save under a custom name instead of the current branch")
     parser.add_argument("--timeout", type=_timeout, default=4.0, metavar="SECONDS", help="Git operation deadline")
+    parser.add_argument("--list", action="store_true", help="list saved review marks without changing them")
     args = parser.parse_args(argv)
+    if args.list and (args.ref is not None or args.key is not None):
+        parser.error("--list cannot be combined with a ref or --key")
     try:
-        label, sha = save_mark(args.repo, ref=args.ref, key=args.key, timeout=args.timeout)
+        if args.list:
+            rows = list_marks(args.repo, timeout=args.timeout)
+            if not rows:
+                emit("No saved review marks.", sys.stdout)
+            for kind, name, sha in rows:
+                emit(f"{kind} {plain(name)}: {sha}", sys.stdout)
+            return 0
+        label, sha = save_mark(args.repo, ref="HEAD" if args.ref is None else args.ref, key=args.key, timeout=args.timeout)
     except (AnalysisError, OSError, ValueError) as exc:
         emit(f"branchweft: {plain(exc)}", sys.stderr)
         return 2
@@ -157,7 +170,8 @@ def main(argv: list[str] | None = None) -> int:
         prog="branchweft", description="See the work a Git branch did, not just the diff it left behind.",
         epilog="Save a review checkpoint with branchweft mark [REF]; run branchweft mark --help for options.",
     )
-    parser.add_argument("repo", nargs="?", default=".", help="path to a local Git repository")
+    parser.add_argument("repo", nargs="?", default=None, help="path to a local Git repository")
+    parser.add_argument("--repo", dest="repo_named", metavar="PATH", help="path to a local Git repository (named alternative to the positional checkout)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preflight", action="store_true", help="compare untracked, unstaged, staged and ahead paths")
@@ -167,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--with-patch", action="store_true", help="include bounded source patch previews in a review-delta report")
     parser.add_argument("--base", help="explicit base ref (exact snapshot in review-delta mode)")
     parser.add_argument("--head", default="HEAD", help="head ref (default: HEAD)")
-    parser.add_argument("--max-commits", type=_bounded_int, default=120, metavar="N", help="history window, 1–500")
+    parser.add_argument("--max-commits", type=_bounded_int, default=None, metavar="N", help="history window, 1–500")
     parser.add_argument("--timeout", type=_timeout, default=4.0, metavar="SECONDS", help="analysis deadline")
     parser.add_argument("--top", type=int, default=10, metavar="N", help="terminal file rows, 0 for none")
     parser.add_argument("--html", type=Path, metavar="PATH", help="HTML output (default: branchweft.html)")
@@ -177,18 +191,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="replace an existing non-Branchweft output file")
     parser.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     args = parser.parse_args(argv)
+    if args.repo is not None and args.repo_named is not None:
+        parser.error("give the checkout either positionally or with --repo, not both")
+    args.repo = args.repo_named if args.repo_named is not None else args.repo if args.repo is not None else "."
     if args.top < 0:
         parser.error("--top must not be negative")
     if args.no_html and (args.html or args.open):
         parser.error("--no-html cannot be combined with --html or --open")
-    if args.preflight and (args.base or args.head != "HEAD" or args.max_commits != 120):
+    if args.preflight and (args.base or args.head != "HEAD" or args.max_commits is not None):
         parser.error("--preflight uses the current worktree and cannot take a history range")
     review_mode = args.reviewed is not None or args.since_mark
     if args.key is not None and not args.since_mark:
         parser.error("--key requires --since-mark")
     if args.with_patch and not review_mode:
         parser.error("--with-patch requires --reviewed or --since-mark")
-    if review_mode and args.max_commits != 120:
+    if review_mode and args.max_commits is not None:
         parser.error("--reviewed and --since-mark compare exact snapshots, not a history window")
     default_output = Path("branchweft-preflight.html" if args.preflight else
                           "branchweft-review.html" if review_mode else "branchweft.html")
@@ -200,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
             reviewed = load_mark(args.repo, key=args.key, timeout=args.timeout) if args.since_mark else args.reviewed
             report = review_delta(args.repo, reviewed=reviewed, head=args.head, base=args.base, timeout=args.timeout, with_patch=args.with_patch)
         else:
-            report = analyze(args.repo, base=args.base, head=args.head, max_commits=args.max_commits, timeout=args.timeout)
+            report = analyze(args.repo, base=args.base, head=args.head, max_commits=120 if args.max_commits is None else args.max_commits, timeout=args.timeout)
         if output is not None:
             write_report(output, [report], force=args.force)
     except (AnalysisError, OSError, ValueError) as exc:

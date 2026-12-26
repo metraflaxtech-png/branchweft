@@ -165,3 +165,123 @@ class CLITests(unittest.TestCase):
             self.assertFalse((Path(temp) / "reports").exists())
             self.assertIn("parent directory does not exist", stderr.getvalue())
             self.assertIn(str(out), stderr.getvalue())
+
+    def test_write_report_refuses_symlinked_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "target.html"
+            target.write_text("original", encoding="utf-8")
+            out = Path(temp) / "output.html"
+            try:
+                out.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are not available")
+            for force in (False, True):
+                with self.subTest(force=force):
+                    with self.assertRaisesRegex(OSError, "refusing to replace a symlink"):
+                        write_report(out, [fixture()], force=force)
+                    self.assertEqual(target.read_text(encoding="utf-8"), "original")
+                    self.assertTrue(out.is_symlink())
+
+    def test_write_report_refuses_dangling_symlinked_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "output.html"
+            try:
+                out.symlink_to(Path(temp) / "missing.html")
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are not available")
+            for force in (False, True):
+                with self.subTest(force=force):
+                    with self.assertRaisesRegex(OSError, "refusing to replace a symlink"):
+                        write_report(out, [fixture()], force=force)
+                    self.assertTrue(out.is_symlink())
+                    self.assertFalse((Path(temp) / "missing.html").exists())
+
+    def test_repo_named_argument_matches_positional(self):
+        captured = io.StringIO()
+        with patch("branchweft.cli.analyze", return_value=fixture()) as scan, contextlib.redirect_stdout(captured):
+            self.assertEqual(main(["--repo", "project", "--no-html"]), 0)
+        scan.assert_called_once_with("project", base=None, head="HEAD", max_commits=120, timeout=4.0)
+
+    def test_repo_positional_and_named_conflict(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                main(["project", "--repo", "", "--no-html"])
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_repo_named_and_positional_real_checkout_parity(self):
+        from subprocess import run
+        with tempfile.TemporaryDirectory(prefix="branchweft repo ") as d:
+            repo = Path(d)
+            def git(*args):
+                return run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            git("commit", "--allow-empty", "-qm", "base")
+            base = git("rev-parse", "HEAD")
+            (repo / "new.txt").write_text("new")
+            git("add", ".")
+            git("commit", "-qm", "next")
+            for mode in ([], ["--preflight"], ["--reviewed", base]):
+                reports = []
+                for prefix in ([str(repo)], ["--repo", str(repo)]):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        self.assertEqual(main([*prefix, *mode, "--json"]), 0)
+                    reports.append(json.loads(out.getvalue()))
+                self.assertEqual(*reports)
+
+    def test_summary_shows_omitted_paths(self):
+        report = fixture()
+        report["files"] = [{"path": f"f{i}.txt", "touches": 1, "net": True, "added": 1, "deleted": 0, "status": "modified"} for i in range(3)]
+        self.assertIn("... 2 more paths omitted by --top", summary(report, color=False, limit=1))
+        self.assertIn("... 1 more path omitted by --top", summary(report, color=False, limit=2))
+        self.assertNotIn("omitted", summary(report, color=False, limit=3))
+        report["warnings"] = ["fixture warning"]
+        zero = summary(report, color=False, limit=0)
+        self.assertNotIn("omitted", zero)
+        self.assertNotIn("f0.txt", zero)
+        self.assertIn("Note: fixture warning", zero)
+
+    def test_snapshot_modes_reject_explicit_max_commits(self):
+        for argv in (["--reviewed", "abc"], ["--preflight"], ["--since-mark"]):
+            for value in ("120", "121"):
+                with (
+                    self.subTest(argv=argv, value=value),
+                    patch("branchweft.cli.analyze") as history,
+                    patch("branchweft.cli.preflight") as preflight,
+                    patch("branchweft.cli.review_delta") as review,
+                    patch("branchweft.cli.load_mark") as mark,
+                    contextlib.redirect_stderr(io.StringIO()) as err,
+                ):
+                    with self.assertRaises(SystemExit) as raised:
+                        main([*argv, "--max-commits", value])
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertIn("history", err.getvalue())
+                    for engine in (history, preflight, review, mark):
+                        engine.assert_not_called()
+        with patch("branchweft.cli.analyze", return_value=fixture()) as scan, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["--no-html", "--max-commits", "121"]), 0)
+        scan.assert_called_once_with(".", base=None, head="HEAD", max_commits=121, timeout=4.0)
+
+    def test_write_report_replace_failure_keeps_existing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "report.html"
+            write_report(target, [fixture()])
+            existing = target.read_bytes()
+            before = set(Path(tmp).iterdir())
+            with patch("branchweft.cli.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaisesRegex(OSError, "replace failed"):
+                    write_report(target, [fixture()])
+            self.assertEqual(target.read_bytes(), existing)
+            self.assertEqual(set(Path(tmp).iterdir()), before)
+            absent = Path(tmp) / "absent.html"
+            with patch("branchweft.cli.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaisesRegex(OSError, "replace failed"):
+                    write_report(absent, [fixture()])
+            self.assertFalse(absent.exists())
+            self.assertEqual(set(Path(tmp).iterdir()), before)
+            write_report(target, [fixture()])
+            self.assertEqual(target.read_bytes(), existing)
+            write_report(absent, [fixture()])
+            self.assertEqual(absent.read_bytes(), existing)

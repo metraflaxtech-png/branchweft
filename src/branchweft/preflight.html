@@ -28,7 +28,7 @@ button,input{font:inherit;color:inherit;background:var(--surface);border:1px sol
 <p id="warnings" class="notice" hidden></p>
 <div class="work">
   <section class="sheet">
-    <div class="sheet-head"><h2>Changed paths</h2><div class="tools"><input id="search" type="search" aria-label="Find a path" placeholder="Find a path…"><button id="all" type="button" aria-pressed="true">All</button><button id="both" type="button" aria-pressed="false">Edited again</button></div></div>
+    <div class="sheet-head"><h2>Changed paths</h2><div class="tools"><input id="search" type="search" aria-label="Find a path" placeholder="Find a path…"><button id="clear-filters" type="button" disabled>Clear filters</button><button id="all" type="button" aria-pressed="true">All</button><button id="both" type="button" aria-pressed="false">Edited again</button></div></div>
     <div class="rows" id="rows"></div>
     <div class="pager"><button id="prev" type="button">Previous</button><small id="page" role="status"></small><button id="next" type="button">Next</button></div>
   </section>
@@ -79,6 +79,7 @@ function show(row){
  for(const [p,b] of rendered)b.setAttribute('aria-pressed',String(p===selected))
 }
 function paths(){
+ $('clear-filters').disabled=filter==='all'&&!$('search').value;
  const r=reports[chosen], q=$('search').value.toLowerCase();
  const hits=r.files.filter(f=>f.path.toLowerCase().includes(q)&&(filter==='all'||(filter==='both'?f.lanes.staged&&f.lanes.unstaged:filter in f.lanes)));
  const start=page*PAGE, visible=hits.slice(start,start+PAGE);rendered=[];
@@ -95,7 +96,7 @@ function paths(){
  $('page').textContent=hits.length?(start+1)+'–'+Math.min(start+PAGE,hits.length)+' of '+hits.length+' paths':'0 paths';
  show(visible.find(row=>row.path===selected)??visible[0])
 }
-$('all').onclick=()=>setFilter('all');$('both').onclick=()=>setFilter('both');$('search').oninput=()=>{page=0;paths()};$('prev').onclick=e=>{page--;paths();if(e.detail===0)rendered[0]?.[1].focus()};$('next').onclick=e=>{page++;paths();if(e.detail===0)rendered[0]?.[1].focus()};
+$('clear-filters').onclick=e=>{$('search').value='';setFilter('all');if(e.detail===0)$('search').focus()};$('all').onclick=()=>setFilter('all');$('both').onclick=()=>setFilter('both');$('search').oninput=()=>{page=0;paths()};$('prev').onclick=e=>{page--;paths();if(e.detail===0)rendered[0]?.[1].focus()};$('next').onclick=e=>{page++;paths();if(e.detail===0)rendered[0]?.[1].focus()};
 function theme(t){document.documentElement.dataset.theme=t;const b=$('theme');b.textContent=t==='dark'?'Light mode':'Dark mode';b.onclick=()=>{const next=t==='dark'?'light':'dark';try{localStorage.setItem('branchweft-theme',next)}catch{}theme(next)}}
 let t;try{t=localStorage.getItem('branchweft-theme')}catch{}theme(t==='dark'||t==='light'?t:(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'));
 draw();

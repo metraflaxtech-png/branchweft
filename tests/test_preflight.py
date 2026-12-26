@@ -228,3 +228,37 @@ class PreflightTests(unittest.TestCase):
         with redirect_stdout(out):
             self.assertEqual(main([str(self.repo), "--preflight"]), 0)
         self.assertIn("unmerged", out.getvalue())
+
+    def test_clean_filter_is_never_executed(self):
+        import shlex
+        import sys
+
+        if sys.platform == "win32":
+            self.skipTest("shell-specific clean filter fixture")
+        self.put("tracked.txt", "base\n")
+        self.put(".gitattributes", "tracked.txt filter=scratch\n")
+        self.baseline()
+        marker = self.repo / "clean-filter-ran"
+        self.put("tracked.txt", "staged\n")
+        self.git("add", "tracked.txt")
+        self.put("tracked.txt", "edited again\n")
+        self.git("config", "filter.scratch.clean", f"touch {shlex.quote(str(marker))}; cat")
+        before = (self.repo / ".git/index").read_bytes()
+        worktree = (self.repo / "tracked.txt").read_bytes()
+        report = preflight(self.repo)
+        self.assertEqual((self.repo / ".git/index").read_bytes(), before)
+        self.assertEqual((self.repo / "tracked.txt").read_bytes(), worktree)
+        self.assertFalse(marker.exists())
+        self.assertEqual(next(f["lanes"] for f in report["files"] if f["path"] == "tracked.txt"), {"staged": "modified", "unstaged": "modified"})
+        self.assertTrue(
+            any("External Git filters were disabled." in w for w in report["warnings"])
+        )
+
+    def test_template_has_clear_filters_control(self):
+        html = render_report([preflight(self.repo)])
+        demo = (Path(__file__).resolve().parents[1] / "docs" / "preflight.html").read_text(encoding="utf-8")
+        for rendered in (html, demo):
+            self.assertIn('id="clear-filters" type="button" disabled', rendered)
+            self.assertIn("Clear filters", rendered)
+            self.assertIn("disabled=filter==='all'&&!$('search').value", rendered)
+            self.assertIn("onclick=e=>{$('search').value='';setFilter('all');if(e.detail===0)$('search').focus()}", rendered)

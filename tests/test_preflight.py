@@ -205,3 +205,26 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(
             any("Showing 2 of 5 paths" in w for w in report["warnings"])
         )
+
+
+    def test_terminal_shows_conflict_count_with_top_zero(self):
+        self.put("one.md", "base\n")
+        self.put("two.md", "base\n")
+        self.baseline()
+        self.git("checkout", "-qb", "feature")
+        self.put("one.md", "feature\n")
+        self.put("two.md", "feature\n")
+        self.git("commit", "-qam", "feature")
+        self.git("checkout", "-q", "main")
+        self.put("one.md", "main\n")
+        self.put("two.md", "main\n")
+        self.git("commit", "-qam", "main")
+        self.assertNotEqual(self.git("merge", "feature", check=False).returncode, 0)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main([str(self.repo), "--preflight", "--top", "0"]), 0)
+        self.assertIn("2 conflicted path(s)", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(main([str(self.repo), "--preflight"]), 0)
+        self.assertIn("unmerged", out.getvalue())

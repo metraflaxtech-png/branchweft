@@ -14,7 +14,7 @@ from importlib.resources import files
 
 from . import __version__
 from .engine import AnalysisError, analyze
-from .marks import load_mark, save_mark
+from .marks import list_marks, load_mark, save_mark
 from .preflight import preflight, terminal as preflight_summary
 from .review import review_delta, terminal as review_summary
 
@@ -137,8 +137,16 @@ def _mark_main(argv: list[str]) -> int:
     parser.add_argument("--repo", default=".", help="path to a local Git repository")
     parser.add_argument("--key", metavar="NAME", help="save under a custom name instead of the current branch")
     parser.add_argument("--timeout", type=_timeout, default=4.0, metavar="SECONDS", help="Git operation deadline")
+    parser.add_argument("--list", action="store_true", help="list saved review marks without changing them")
     args = parser.parse_args(argv)
     try:
+        if args.list:
+            rows = list_marks(args.repo, timeout=args.timeout)
+            if not rows:
+                emit("No saved review marks.", sys.stdout)
+            for kind, name, sha in rows:
+                emit(f"{kind} {plain(name)}: {sha}", sys.stdout)
+            return 0
         label, sha = save_mark(args.repo, ref=args.ref, key=args.key, timeout=args.timeout)
     except (AnalysisError, OSError, ValueError) as exc:
         emit(f"branchweft: {plain(exc)}", sys.stderr)

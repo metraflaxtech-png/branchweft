@@ -220,4 +220,54 @@ class ReviewTests(unittest.TestCase):
         kept = sum(len(patch["text"].encode()) for patch in patches.values())
         self.assertLessEqual(kept, 10_000)
         self.assertTrue(any("truncated" in warning for warning in report["warnings"]))
-if __name__ == "__main__":    unittest.main()
+
+    def test_terminal_top_reports_omitted_paths_and_distinguishes_row_cap(self):
+        from unittest import mock
+
+        from branchweft import review
+
+        base = self.commit("base")
+        for name in ("a.py", "b.py", "c.py", "d.py"):
+            self.write(name, f"{name}\n")
+        self.commit("four files")
+
+        def run_cli(*extra):
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = main([str(self.repo), "--reviewed", base, "--no-html", "--color", "never", *extra])
+            self.assertEqual(code, 0)
+            return stdout.getvalue()
+
+        # --top 2 on 4 paths: shows 2 paths and states 2 more omitted by --top.
+        limited = run_cli("--top", "2")
+        self.assertIn("  a.py  [Changed since review]", limited)
+        self.assertIn("  b.py  [Changed since review]", limited)
+        self.assertNotIn("  c.py  [Changed since review]", limited)
+        self.assertIn("... 2 more paths omitted by --top", limited)
+        self.assertNotIn("Note: Showing", limited)
+
+        # Singular phrasing when exactly 1 path is omitted.
+        one_omitted = run_cli("--top", "3")
+        self.assertIn("... 1 more path omitted by --top", one_omitted)
+
+        # --top 0 prints only the summary without rows or an omitted-count line.
+        summary_only = run_cli("--top", "0")
+        self.assertEqual(len(summary_only.strip().splitlines()), 3)
+        self.assertNotIn("[Changed since review]", summary_only)
+        self.assertNotIn("omitted by --top", summary_only)
+
+        # Large limit displaying all rows adds no omitted-count line.
+        full = run_cli("--top", "10")
+        for name in ("a.py", "b.py", "c.py", "d.py"):
+            self.assertIn(f"  {name}  [Changed since review]", full)
+        self.assertNotIn("omitted by --top", full)
+
+        # When engine ROW_LIMIT also caps the report, both notices remain distinct.
+        with mock.patch.object(review, "ROW_LIMIT", 3):
+            capped = run_cli("--top", "2")
+        self.assertIn("... 1 more path omitted by --top", capped)
+        self.assertIn("Note: Showing 3 of 4 paths. Totals cover all compared paths.", capped)
+
+
+if __name__ == "__main__":
+    unittest.main()

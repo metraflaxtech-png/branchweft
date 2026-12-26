@@ -160,7 +160,12 @@ def terminal(report, *, color, limit, plain):
     if report["base"]:
         lines.append("  ".join(f"{paint(report['counts'][key], code)} {LABELS[key].lower()}"
                                for key, code in zip(GROUPS, ("32", "33", "35", "36"))))
-    for row in report["files"][:limit]:
+    shown = report["files"][:limit]
+    for row in shown:
         lines.append(f"  {plain(row['path'])}  [{LABELS[row['group']]}]")
+    omitted = len(report["files"]) - len(shown)
+    if limit > 0 and omitted > 0:
+        noun = "path" if omitted == 1 else "paths"
+        lines.append(f"  ... {omitted:,} more {noun} omitted by --top")
     lines.extend(f"  Note: {plain(w)}" for w in report["warnings"])
     return "\n".join(lines)

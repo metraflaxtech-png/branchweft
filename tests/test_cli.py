@@ -64,8 +64,9 @@ class CLITests(unittest.TestCase):
             for value in ("120", "121"):
                 captured = io.StringIO()
                 with contextlib.redirect_stderr(captured):
-                    code = main([*argv, "--max-commits", value])
-                self.assertEqual(code, 2, (argv, value))
+                    with self.assertRaises(SystemExit) as raised:
+                        main([*argv, "--max-commits", value])
+                self.assertEqual(raised.exception.code, 2, (argv, value))
                 self.assertIn("--max-commits applies only to history mode", captured.getvalue())
 
     def test_summary_color_modes(self):

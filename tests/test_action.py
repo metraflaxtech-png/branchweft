@@ -135,6 +135,27 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(sticky_comment(api, "example/project", 1, self.head, own["body"]), "unchanged")
         self.assertEqual(sticky_comment(api, "example/project", 1, self.base, "x"), "stale")
 
+    def test_pages_rejects_capped_partial_result(self):
+        api = GitHub("token")
+        calls = []
+
+        def request(path):
+            calls.append(path)
+            return [{}] * 100
+
+        api.request = request
+        with patch("branchweft.action.MAX_PAGES", 2):
+            with self.assertRaisesRegex(ActionError, "pagination limit"):
+                list(api.pages("/items"))
+        self.assertEqual(len(calls), 2)
+
+    def test_pages_allows_short_page_at_cap(self):
+        api = GitHub("token")
+        pages = [[{}] * 100, [{"id": 1}]]
+        api.request = lambda path: pages.pop(0)
+        with patch("branchweft.action.MAX_PAGES", 2):
+            self.assertEqual(len(list(api.pages("/items"))), 101)
+
     def test_latest_review_ignores_dismissed_pending_and_sorts(self):
         self.assertEqual(latest_review([
             review(self.head, "2026-01-01T00:00:00Z"),

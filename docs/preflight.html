@@ -75,7 +75,7 @@ function show(row){
   if(!(lane in row.lanes))continue;
   const detail=el('div');detail.dataset.lane=lane;detail.append(el('b',label+' · '+row.lanes[lane]),el('p',row.conflict?'Resolve this conflict before committing.':reason,'muted'));$('details').append(detail)
  }
- $('aside-note').textContent=row&&row.lanes.staged&&row.lanes.unstaged?'This path has two different snapshots. Staging again would change what enters the commit.':'Select a path to inspect its change layers.';
+ $('aside-note').textContent=row&&row.lanes.staged&&row.lanes.unstaged?'This path has two different snapshots. Staging again would change what enters the commit.':row&&row.lanes.staged==='deleted'&&row.lanes.untracked?'The deletion is staged for the next commit, and the replacement file in the working copy is not staged.':'Select a path to inspect its change layers.';
  for(const [p,b] of rendered)b.setAttribute('aria-pressed',String(p===selected))
 }
 function paths(){
@@ -96,7 +96,7 @@ function paths(){
  $('page').textContent=hits.length?(start+1)+'–'+Math.min(start+PAGE,hits.length)+' of '+hits.length+' paths':'0 paths';
  show(visible.find(row=>row.path===selected)??visible[0])
 }
-$('clear-filters').onclick=e=>{$('search').value='';setFilter('all');if(e.detail===0)$('search').focus()};$('all').onclick=()=>setFilter('all');$('both').onclick=()=>setFilter('both');$('search').oninput=()=>{page=0;paths()};$('prev').onclick=()=>{page--;paths()};$('next').onclick=()=>{page++;paths()};
+$('clear-filters').onclick=e=>{$('search').value='';setFilter('all');if(e.detail===0)$('search').focus()};$('all').onclick=()=>setFilter('all');$('both').onclick=()=>setFilter('both');$('search').oninput=()=>{page=0;paths()};$('prev').onclick=e=>{page--;paths();if(e.detail===0)rendered[0]?.[1].focus()};$('next').onclick=e=>{page++;paths();if(e.detail===0)rendered[0]?.[1].focus()};
 function theme(t){document.documentElement.dataset.theme=t;const b=$('theme');b.textContent=t==='dark'?'Light mode':'Dark mode';b.onclick=()=>{const next=t==='dark'?'light':'dark';try{localStorage.setItem('branchweft-theme',next)}catch{}theme(next)}}
 let t;try{t=localStorage.getItem('branchweft-theme')}catch{}theme(t==='dark'||t==='light'?t:(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'));
 draw();

@@ -1,5 +1,6 @@
 import io
 import json
+import re
 from contextlib import redirect_stdout
 from pathlib import Path
 import subprocess
@@ -262,3 +263,15 @@ class PreflightTests(unittest.TestCase):
             self.assertIn("Clear filters", rendered)
             self.assertIn("disabled=filter==='all'&&!$('search').value", rendered)
             self.assertIn("onclick=e=>{$('search').value='';setFilter('all');if(e.detail===0)$('search').focus()}", rendered)
+
+
+class PreflightDemoTests(unittest.TestCase):
+    def test_checked_in_demo_matches_template(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / "docs" / "preflight.html").read_text(encoding="utf-8")
+        match = re.search(r'<script type="application/json" id="data">(.*?)</script>', html, re.S)
+        self.assertIsNotNone(match)
+        reports = json.loads(match.group(1))["reports"]
+        self.assertEqual([r["repo"] for r in reports], ["Flask", "Click", "Rich"])
+        self.assertTrue(all(r["kind"] == "preflight" for r in reports))
+        self.assertEqual(render_report(reports).replace("\r\n", "\n"), html.replace("\r\n", "\n"))

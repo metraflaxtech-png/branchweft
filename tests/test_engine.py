@@ -243,5 +243,54 @@ class EngineTests(unittest.TestCase):
             analyze(self.repo / "absent")
 
 
+    def test_sha256_repository_history_and_explicit_compare(self):
+        with tempfile.TemporaryDirectory() as dest:
+            repo = Path(dest)
+            probe = subprocess.run(
+                ["git", "-C", str(repo), "init", "-q", "--initial-branch=main", "--object-format=sha256"],
+                capture_output=True,
+            )
+            if probe.returncode != 0:
+                self.skipTest("Git does not support --object-format=sha256")
+
+            def g(*args):
+                return subprocess.run(
+                    ["git", "-C", str(repo), *args], check=True, capture_output=True
+                ).stdout.decode().strip()
+
+            g("config", "user.name", "Local Test")
+            g("config", "user.email", "local@example.test")
+            g("config", "commit.gpgsign", "false")
+            g("config", "core.autocrlf", "false")
+
+            (repo / "tracked.txt").write_text("one\n", encoding="utf-8", newline="\n")
+            g("add", "-A")
+            g("commit", "-q", "-m", "root")
+            root = g("rev-parse", "HEAD")
+
+            (repo / "tracked.txt").write_text("one\ntwo\n", encoding="utf-8", newline="\n")
+            g("add", "-A")
+            g("commit", "-q", "-m", "update")
+            head = g("rev-parse", "HEAD")
+
+            self.assertEqual(len(root), 64)
+            self.assertEqual(len(head), 64)
+
+            root_history = analyze(repo)
+            self.assertEqual(root_history["base"]["label"], "empty tree")
+            self.assertEqual(root_history["head"]["sha"], head)
+            self.assertEqual([row["sha"] for row in root_history["commits"]], [root, head])
+            self.assertEqual(root_history["summary"]["net_files"], 1)
+            row = root_history["files"][0]
+            self.assertEqual((row["path"], row["added"], row["deleted"]), ("tracked.txt", 2, 0))
+
+            explicit = analyze(repo, base=root, head=head)
+            self.assertEqual(explicit["base"]["sha"], root)
+            self.assertEqual(explicit["head"]["sha"], head)
+            self.assertEqual([row["sha"] for row in explicit["commits"]], [head])
+            row = explicit["files"][0]
+            self.assertEqual((row["path"], row["added"], row["deleted"]), ("tracked.txt", 1, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

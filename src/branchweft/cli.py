@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--key", metavar="NAME", help="use a custom saved mark with --since-mark")
     parser.add_argument("--with-patch", action="store_true", help="include bounded source patch previews in a review-delta report")
     parser.add_argument("--base", help="explicit base ref (exact snapshot in review-delta mode)")
-    parser.add_argument("--head", default="HEAD", help="head ref (default: HEAD)")
+    parser.add_argument("--head", help="head ref (default: HEAD)")
     parser.add_argument("--max-commits", type=_bounded_int, default=None, metavar="N", help="history window, 1–500")
     parser.add_argument("--timeout", type=_timeout, default=4.0, metavar="SECONDS", help="analysis deadline")
     parser.add_argument("--top", type=int, default=10, metavar="N", help="terminal file rows, 0 for none")
@@ -198,8 +198,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--top must not be negative")
     if args.no_html and (args.html or args.open):
         parser.error("--no-html cannot be combined with --html or --open")
-    if args.preflight and (args.base or args.head != "HEAD" or args.max_commits is not None):
+    if args.preflight and (args.base or args.head is not None or args.max_commits is not None):
         parser.error("--preflight uses the current worktree and cannot take a history range")
+    if args.head is None:
+        args.head = "HEAD"
     review_mode = args.reviewed is not None or args.since_mark
     if args.key is not None and not args.since_mark:
         parser.error("--key requires --since-mark")

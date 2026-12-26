@@ -59,6 +59,29 @@ class CLITests(unittest.TestCase):
         self.assertIn("1 history-only", captured.getvalue())
         scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
 
+    def test_preflight_rejects_an_explicit_head_before_scanning(self):
+        with patch("branchweft.cli.preflight", return_value={}) as scan, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["--preflight", "--json"]), 0)
+            scan.assert_called_once()
+            for head in ("HEAD", "other"):
+                with self.subTest(head=head), contextlib.redirect_stderr(io.StringIO()):
+                    scan.reset_mock()
+                    with self.assertRaises(SystemExit) as error:
+                        main(["--preflight", "--json", "--head", head])
+                    self.assertEqual(error.exception.code, 2)
+                    scan.assert_not_called()
+
+    def test_history_and_review_head(self):
+        for mode, engine in [([], "analyze"), (["--reviewed", "base"], "review_delta")]:
+            for options, expected in [([], "HEAD"), (["--head", "topic"], "topic")]:
+                with (
+                    self.subTest(mode=mode, options=options),
+                    patch("branchweft.cli." + engine, return_value={}) as scan,
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(main([*mode, *options, "--json"]), 0)
+                    self.assertEqual(scan.call_args.kwargs["head"], expected)
+
     def test_summary_color_modes(self):
         cases = [
             ("auto", True, {"TERM": "xterm"}, True),

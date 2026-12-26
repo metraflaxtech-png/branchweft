@@ -1,0 +1,84 @@
+name: Tagged action smoke
+on:
+  pull_request:
+    types: [opened, synchronize]
+permissions:
+  contents: read
+concurrency:
+  group: tagged-action-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  read-only:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'test/tagged-action-v0.5.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Record sticky comments before read-only run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            | jq -Scs '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- branchweft-review-delta:v1 -->"))) | {id, body, updated_at}] | sort_by(.id)' \
+            > "$RUNNER_TEMP/branchweft-comments-before.json"
+      - uses: metraflaxtech-png/branchweft@v0.5.0
+        id: review
+      - name: Verify read-only run did not mutate sticky comments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            | jq -Scs '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- branchweft-review-delta:v1 -->"))) | {id, body, updated_at}] | sort_by(.id)' \
+            > "$RUNNER_TEMP/branchweft-comments-after.json"
+          cmp "$RUNNER_TEMP/branchweft-comments-before.json" "$RUNNER_TEMP/branchweft-comments-after.json"
+      - name: Require summary fallback
+        env:
+          STATUS: ${{ steps.review.outputs.comment-status }}
+          CHANGED: ${{ steps.review.outputs.changed-paths }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          REPORTED_HEAD: ${{ steps.review.outputs.head-sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$STATUS" = summary-only
+          test "$CHANGED" -gt 0
+          test "$EXPECTED_HEAD" = "$REPORTED_HEAD"
+  write-comment:
+    needs: read-only
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'test/tagged-action-v0.5.0'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: metraflaxtech-png/branchweft@v0.5.0
+        id: review
+      - name: Validate comment status
+        env:
+          STATUS: ${{ steps.review.outputs.comment-status }}
+          CHANGED: ${{ steps.review.outputs.changed-paths }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          REPORTED_HEAD: ${{ steps.review.outputs.head-sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$STATUS" = created || "$STATUS" = updated ]]
+          test "$CHANGED" -gt 0
+          test "$EXPECTED_HEAD" = "$REPORTED_HEAD"

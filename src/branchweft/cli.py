@@ -95,7 +95,7 @@ def summary(report: dict, *, color: bool, limit: int) -> str:
         ),
         f"{paint('+' + str(nums['added']), '32')} / {paint('-' + str(nums['deleted']), '31')} text lines in final diff",
     ]
-    if limit:
+    if limit is not None:
         order = sorted(report["files"], key=lambda f: (bool(f["net"]), -f["touches"], f["path"]))
         if order:
             lines.append("")
@@ -106,8 +106,8 @@ def summary(report: dict, *, color: bool, limit: int) -> str:
             tag = paint("history only", "35") if not hit["net"] else paint(plain(hit["status"]), "36")
             lines.append(f"  {hit['touches']:>3}  {path}  [{tag}]")
         omitted = len(report["files"]) - (limit if limit else 0)
-        if omitted > 0:
-            lines.append(f"  ... and {omitted} more path{'s' if omitted != 1 else ''} omitted")
+    if omitted > 0:
+        lines.append(f"  ... and {omitted} more path{'s' if omitted != 1 else ''} omitted")
     lines.extend(f"  Note: {plain(w)}" for w in report.get("warnings", []))
     return "\n".join(lines)
 

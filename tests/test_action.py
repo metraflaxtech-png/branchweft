@@ -18,9 +18,11 @@ from branchweft.action import (
 
 
 class API:
-    def __init__(self, reviews=(), comments=(), head=None, denied=False):
+    def __init__(self, reviews=(), comments=(), head=None, denied=False, heads=None, states=None):
         self.reviews, self.comments = list(reviews), list(comments)
         self.head, self.denied = head, denied
+        self.heads = list(heads) if heads is not None else None
+        self.states = list(states) if states is not None else None
         self.calls = []
 
     def pages(self, path):
@@ -29,7 +31,9 @@ class API:
     def request(self, path, method="GET", payload=None):
         self.calls.append((path, method, payload))
         if method == "GET":
-            return {"head": {"sha": self.head}, "state": "open"}
+            head = self.heads.pop(0) if self.heads else self.head
+            state = self.states.pop(0) if self.states else "open"
+            return {"head": {"sha": head}, "state": state}
         if self.denied:
             raise ApiError(403)
         return {}
@@ -177,6 +181,25 @@ class ActionTests(unittest.TestCase):
         self.assertNotIn("<!--evil-->", body)
         self.assertEqual(body.count("&lt;/code&gt;"), 20)
         self.assertIn("1 more changed paths", body)
+
+
+def test_head_changes_while_reading_comments_is_stale_new_comment(self):
+        api = API(heads=[self.head, self.base])
+        self.assertEqual(self.execute(api), 0)
+        self.assertIn("status=stale", self.outputs.read_text())
+        self.assertFalse(any(method in {"POST", "PATCH"} for _, method, _ in api.calls))
+
+    def test_head_changes_while_reading_comments_is_stale_existing_comment(self):
+        api = API(comments=[{"id": 7, "body": MARKER + " old", "user": {"login": "github-actions[bot]", "type": "Bot"}}], heads=[self.head, self.base])
+        self.assertEqual(self.execute(api), 0)
+        self.assertIn("status=stale", self.outputs.read_text())
+        self.assertFalse(any(method in {"POST", "PATCH"} for _, method, _ in api.calls))
+
+    def test_pr_closes_while_reading_comments_is_stale(self):
+        api = API(head=self.head, states=["open", "closed"])
+        self.assertEqual(self.execute(api), 0)
+        self.assertIn("status=stale", self.outputs.read_text())
+        self.assertFalse(any(method in {"POST", "PATCH"} for _, method, _ in api.calls))
 
 
 if __name__ == "__main__":

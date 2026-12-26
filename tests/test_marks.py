@@ -170,3 +170,22 @@ class MarkTests(unittest.TestCase):
             self.assertEqual(self.compare()[0], 0)
             self.assertFalse(path.with_name(path.name + ".lock").exists())
             self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+
+    def test_mark_key_length_boundary(self):
+        key = "k" * 200
+        self.assertEqual(self.mark("--key", key)[0], 0)
+        code, out, _ = self.compare("--key", key)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["reviewed"]["sha"], self.base)
+
+    def test_invalid_mark_keys_are_rejected_without_changes(self):
+        self.assertEqual(self.mark()[0], 0)
+        path = self.mark_file()
+        saved = path.read_bytes()
+        for key in ("   ", "bad\x01key", "k" * 201):
+            with self.subTest(key=repr(key)):
+                code, _, err = self.mark("--key", key)
+                self.assertEqual(code, 2)
+                self.assertTrue(err)
+                self.assertEqual(path.read_bytes(), saved)
+                self.assertEqual(self.compare()[0], 0)

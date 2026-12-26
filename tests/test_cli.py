@@ -59,6 +59,14 @@ class CLITests(unittest.TestCase):
         self.assertIn("1 history-only", captured.getvalue())
         scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
 
+    def test_summary_shows_omitted_paths(self):
+        report = fixture()
+        report["files"] = [{"path": f"f{i}.txt", "touches": 1} for i in range(5)]
+        self.assertIn("... and 3 more paths omitted", summary(report, 2))
+        self.assertIn("... and 1 more path omitted", summary(report, 4))
+        self.assertNotIn("omitted", summary(report, 5))
+        self.assertIn("... and 5 more paths omitted", summary(report, 0))
+
     def test_summary_color_modes(self):
         cases = [
             ("auto", True, {"TERM": "xterm"}, True),

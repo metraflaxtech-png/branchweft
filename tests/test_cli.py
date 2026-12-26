@@ -150,3 +150,18 @@ class CLITests(unittest.TestCase):
             add_demo_navigation(target)
             self.assertEqual(target.read_text(encoding="utf-8"), rendered)
         self.assertEqual(rendered.replace("\r\n", "\n"), demo.replace("\r\n", "\n"))
+
+
+    def test_html_missing_parent_explains_and_creates_nothing(self):
+        stderr = io.StringIO()
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "reports" / "nested" / "report.html"
+            with (
+                patch("branchweft.cli.analyze", return_value=fixture()),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(stderr),
+            ):
+                self.assertEqual(main(["--html", str(out)]), 2)
+            self.assertFalse((Path(temp) / "reports").exists())
+            self.assertIn("parent directory does not exist", stderr.getvalue())
+            self.assertIn(str(out), stderr.getvalue())

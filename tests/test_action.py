@@ -135,6 +135,20 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(sticky_comment(api, "example/project", 1, self.head, own["body"]), "unchanged")
         self.assertEqual(sticky_comment(api, "example/project", 1, self.base, "x"), "stale")
 
+    def test_sticky_duplicate_markers_ignore_contributor(self):
+        contributor = {"id": 1, "body": MARKER, "user": {"login": "contributor", "type": "User"}}
+        first_bot = {"id": 2, "body": MARKER + "\nold", "user": {"login": "github-actions[bot]", "type": "Bot"}}
+        second_bot = {"id": 3, "body": MARKER + "\nolder", "user": {"login": "github-actions[bot]", "type": "Bot"}}
+        api = API(comments=[contributor, first_bot, second_bot], head=self.head)
+        self.assertEqual(sticky_comment(api, "example/project", 1, self.head, MARKER + "\nnew"), "updated")
+        self.assertEqual([call[0] for call in api.calls if call[1] == "PATCH"], ["/repos/example/project/issues/comments/2"])
+
+    def test_sticky_contributor_only_creates_new_comment(self):
+        contributor = {"id": 1, "body": MARKER, "user": {"login": "contributor", "type": "User"}}
+        api = API(comments=[contributor], head=self.head)
+        self.assertEqual(sticky_comment(api, "example/project", 1, self.head, MARKER + "\nnew"), "created")
+        self.assertNotIn("PATCH", [call[1] for call in api.calls])
+
     def test_latest_review_ignores_dismissed_pending_and_sorts(self):
         self.assertEqual(latest_review([
             review(self.head, "2026-01-01T00:00:00Z"),

@@ -144,6 +144,24 @@ Use a fixed, locally available `base-ref` to choose a different grouping base. S
 
 Outputs: `changed-paths`, `reviewed-sha`, `head-sha`, `first-review` and `comment-status`. An empty delta reports zero changed paths and succeeds unless `fail-on-empty` is true. The action can fetch missing exact commits from the PR repository; if a rebased-away review checkpoint cannot be retrieved, it reports that error instead of silently substituting another revision. It includes path names and counts, not source patches.
 
+Give the action step an `id` (as above) to read its outputs in later steps. Pass them through `env:` instead of interpolating them into a shell command, so a path containing shell metacharacters cannot change what runs:
+
+```yaml
+      - name: Show review delta
+        env:
+          CHANGED_PATHS: ${{ steps.review.outputs.changed-paths }}
+          FIRST_REVIEW: ${{ steps.review.outputs.first-review }}
+          COMMENT_STATUS: ${{ steps.review.outputs.comment-status }}
+        run: |
+          echo "Changed paths: $CHANGED_PATHS"
+          echo "First review: $FIRST_REVIEW"
+          echo "Comment status: $COMMENT_STATUS"
+```
+
+- `changed-paths` is the number of paths in the review delta, as a decimal string (for example `0` or `3`).
+- `first-review` is the string `true` when no earlier submitted review was found, and `false` otherwise.
+- `comment-status` is `posted` when the comment was written, `summary-only` when only the job summary was written, and `disabled` when `comment: 'false'` was set.
+
 ### Offline report artifact
 
 Generate a review artifact without commenting on the PR or sending its Git history to an outside service. Set checkout depth to 0 so Git can find the merge base. A generated artifact includes paths and commit subjects; check before sharing.

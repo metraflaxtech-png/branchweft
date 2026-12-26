@@ -59,6 +59,19 @@ class CLITests(unittest.TestCase):
         self.assertIn("1 history-only", captured.getvalue())
         scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
 
+    def test_write_report_replace_failure_keeps_existing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "report.html"
+            write_report(target, [fixture()])
+            existing = target.read_text(encoding="utf-8")
+            with patch("branchweft.cli.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    write_report(target, [fixture()])
+            self.assertEqual(target.read_text(encoding="utf-8"), existing)
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
+            write_report(target, [fixture()])
+            self.assertEqual(target.read_text(encoding="utf-8"), existing)
+
     def test_summary_color_modes(self):
         cases = [
             ("auto", True, {"TERM": "xterm"}, True),

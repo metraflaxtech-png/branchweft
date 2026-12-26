@@ -150,3 +150,33 @@ class CLITests(unittest.TestCase):
             add_demo_navigation(target)
             self.assertEqual(target.read_text(encoding="utf-8"), rendered)
         self.assertEqual(rendered.replace("\r\n", "\n"), demo.replace("\r\n", "\n"))
+
+    def test_write_report_refuses_symlinked_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "target.html"
+            target.write_text("original", encoding="utf-8")
+            out = Path(temp) / "output.html"
+            try:
+                out.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are not available")
+            for force in (False, True):
+                with self.subTest(force=force):
+                    with self.assertRaises(OSError):
+                        write_report(out, [fixture()], force)
+                    self.assertEqual(target.read_text(encoding="utf-8"), "original")
+                    self.assertTrue(out.is_symlink())
+
+    def test_write_report_refuses_dangling_symlinked_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "output.html"
+            try:
+                out.symlink_to(Path(temp) / "missing.html")
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are not available")
+            for force in (False, True):
+                with self.subTest(force=force):
+                    with self.assertRaises(OSError):
+                        write_report(out, [fixture()], force)
+                    self.assertTrue(out.is_symlink())
+                    self.assertFalse((Path(temp) / "missing.html").exists())

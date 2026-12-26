@@ -62,10 +62,10 @@ class CLITests(unittest.TestCase):
     def test_summary_shows_omitted_paths(self):
         report = fixture()
         report["files"] = [{"path": f"f{i}.txt", "touches": 1} for i in range(5)]
-        self.assertIn("... and 3 more paths omitted", summary(report, limit=2))
-        self.assertIn("... and 1 more path omitted", summary(report, limit=4))
-        self.assertNotIn("omitted", summary(report, limit=5))
-        self.assertIn("... and 5 more paths omitted", summary(report, limit=0))
+        self.assertIn("... and 3 more paths omitted", summary(report, color=False, limit=2))
+        self.assertIn("... and 1 more path omitted", summary(report, color=False, limit=4))
+        self.assertNotIn("omitted", summary(report, color=False, limit=5))
+        self.assertIn("... and 5 more paths omitted", summary(report, color=False, limit=0))
 
     def test_summary_color_modes(self):
         cases = [

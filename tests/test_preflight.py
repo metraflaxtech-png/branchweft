@@ -20,6 +20,11 @@ class PreflightTests(unittest.TestCase):
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
 
+    def test_template_has_clear_filters_control(self):
+        html = render_report([preflight(self.repo)])
+        self.assertIn('id="clear-filters"', html)
+        self.assertIn("Clear filters", html)
+
     def git(self, *args, check=True):
         return subprocess.run(["git", "-C", str(self.repo), *args], check=check,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)

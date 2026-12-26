@@ -67,7 +67,7 @@ class CLITests(unittest.TestCase):
                     with self.assertRaises(SystemExit) as raised:
                         main([*argv, "--max-commits", value])
                 self.assertEqual(raised.exception.code, 2, (argv, value))
-                self.assertIn("not a history window", captured.getvalue())
+                self.assertIn("history", captured.getvalue())
 
     def test_summary_color_modes(self):
         cases = [

@@ -29,6 +29,10 @@ For a real PR using an explicit checkpoint instead, replace the placeholder in `
 
 The local CLI never fetches or writes the Git index. The optional GitHub Action can fetch missing review commits.
 
+Use `branchweft mark --list` to inspect the current worktree’s saved checkpoints without changing them. Report commands also accept `--repo PATH` instead of a positional checkout path (not both).
+
+For optional Bash completion, source the script from a local checkout: `source scripts/branchweft.bash`.
+
 <div align="center">
   <a href="https://metraflaxtech-png.github.io/branchweft/review.html"><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/review-hero.png" alt="Branchweft Review Delta compares two Click commits, showing 28 changed paths and 60 unchanged since review." width="800"></a>
 </div>
@@ -143,6 +147,24 @@ jobs:
 Use a fixed, locally available `base-ref` to choose a different grouping base. Set `comment: 'false'` for summary-only runs (and change permissions to `pull-requests: read`). Fork PRs can have read-only tokens: the job summary is always written, and if a comment cannot be written the action returns `summary-only` rather than failing the comparison. Use the PR events above, not `pull_request_target`; the action does not run scripts from the PR checkout. The concurrency group prevents overlapping runs for one PR.
 
 Outputs: `changed-paths`, `reviewed-sha`, `head-sha`, `first-review` and `comment-status`. An empty delta reports zero changed paths and succeeds unless `fail-on-empty` is true. The action can fetch missing exact commits from the PR repository; if a rebased-away review checkpoint cannot be retrieved, it reports that error instead of silently substituting another revision. It includes path names and counts, not source patches.
+
+Give the action step an `id` (as above) to read its outputs in later steps. Pass them through `env:` instead of interpolating them into a shell command, so an output containing shell metacharacters cannot change what runs:
+
+```yaml
+      - name: Show review delta
+        env:
+          CHANGED_PATHS: ${{ steps.review.outputs.changed-paths }}
+          FIRST_REVIEW: ${{ steps.review.outputs.first-review }}
+          COMMENT_STATUS: ${{ steps.review.outputs.comment-status }}
+        run: |
+          echo "Changed paths: $CHANGED_PATHS"
+          echo "First review: $FIRST_REVIEW"
+          echo "Comment status: $COMMENT_STATUS"
+```
+
+- `changed-paths` is the number of paths in the review delta, as a decimal string (for example `0` or `3`).
+- `first-review` is the string `true` when no earlier submitted review was found, and `false` otherwise.
+- `comment-status` is `created` or `updated` for a successful write, `unchanged` when the existing comment already matches, `stale` when the PR head or state changed, `summary-only` when only the job summary was written, and `disabled` when `comment: 'false'` was set.
 
 ### Offline report artifact
 

@@ -18,9 +18,11 @@ from branchweft.action import (
 
 
 class API:
-    def __init__(self, reviews=(), comments=(), head=None, denied=False):
+    def __init__(self, reviews=(), comments=(), head=None, denied=False, heads=None, states=None):
         self.reviews, self.comments = list(reviews), list(comments)
         self.head, self.denied = head, denied
+        self.heads = list(heads) if heads is not None else None
+        self.states = list(states) if states is not None else None
         self.calls = []
 
     def pages(self, path):
@@ -29,7 +31,9 @@ class API:
     def request(self, path, method="GET", payload=None):
         self.calls.append((path, method, payload))
         if method == "GET":
-            return {"head": {"sha": self.head}, "state": "open"}
+            head = self.heads.pop(0) if self.heads else self.head
+            state = self.states.pop(0) if self.states else "open"
+            return {"head": {"sha": head}, "state": state}
         if self.denied:
             raise ApiError(403)
         return {}
@@ -177,6 +181,64 @@ class ActionTests(unittest.TestCase):
         self.assertNotIn("<!--evil-->", body)
         self.assertEqual(body.count("&lt;/code&gt;"), 20)
         self.assertIn("1 more changed paths", body)
+
+    def test_head_changes_while_reading_comments_is_stale_new_comment(self):
+        api = API(heads=[self.head, self.base])
+        self.assertEqual(self.execute(api), 0)
+        self.assertIn("comment-status=stale", self.outputs.read_text())
+        self.assertEqual(api.calls, [("/repos/example/project/pulls/1", "GET", None)] * 2)
+
+    def test_head_changes_while_reading_comments_is_stale_existing_comment(self):
+        api = API(comments=[{"id": 7, "body": MARKER + "\nold", "user": {"login": "github-actions[bot]", "type": "Bot"}}], heads=[self.head, self.base])
+        self.assertEqual(self.execute(api), 0)
+        self.assertIn("comment-status=stale", self.outputs.read_text())
+        self.assertEqual(api.calls, [("/repos/example/project/pulls/1", "GET", None)] * 2)
+
+    def test_pr_closes_while_reading_comments_is_stale(self):
+        api = API(head=self.head, states=["open", "closed"])
+        self.assertEqual(self.execute(api), 0)
+        self.assertIn("comment-status=stale", self.outputs.read_text())
+        self.assertEqual(api.calls, [("/repos/example/project/pulls/1", "GET", None)] * 2)
+
+    def test_sticky_duplicate_markers_ignore_contributor(self):
+        contributor = {"id": 1, "body": MARKER, "user": {"login": "contributor", "type": "User"}}
+        first_bot = {"id": 2, "body": MARKER + "\nold", "user": {"login": "github-actions[bot]", "type": "Bot"}}
+        second_bot = {"id": 3, "body": MARKER + "\nolder", "user": {"login": "github-actions[bot]", "type": "Bot"}}
+        spoof = {"id": 0, "body": MARKER, "user": {"login": "github-actions[bot]", "type": "User"}}
+        api = API(comments=[contributor, second_bot, spoof, first_bot], head=self.head)
+        self.assertEqual(sticky_comment(api, "example/project", 1, self.head, MARKER + "\nnew"), "updated")
+        self.assertEqual([call for call in api.calls if call[1] != "GET"], [("/repos/example/project/issues/comments/2", "PATCH", {"body": MARKER + "\nnew"})])
+        api.calls.clear()
+        self.assertEqual(sticky_comment(api, "example/project", 1, self.head, first_bot["body"]), "unchanged")
+        self.assertFalse(any(call[1] != "GET" for call in api.calls))
+
+    def test_sticky_contributor_only_creates_new_comment(self):
+        contributor = {"id": 1, "body": MARKER, "user": {"login": "contributor", "type": "User"}}
+        api = API(comments=[contributor], head=self.head)
+        self.assertEqual(sticky_comment(api, "example/project", 1, self.head, MARKER + "\nnew"), "created")
+        self.assertNotIn("PATCH", [call[1] for call in api.calls])
+
+    def test_pages_rejects_capped_partial_result(self):
+        api = GitHub("https://api.github.com", "token")
+        calls = []
+
+        def request(path):
+            calls.append(path)
+            return [{}] * 100
+
+        api.request = request
+        with patch("branchweft.action.MAX_PAGES", 2):
+            with self.assertRaisesRegex(ActionError, "pagination exceeded the limit; refusing a partial result"):
+                list(api.pages("/items"))
+        self.assertEqual(calls, ["/items?per_page=100&page=1", "/items?per_page=100&page=2"])
+
+    def test_pages_allows_short_page_at_cap(self):
+        api = GitHub("https://api.github.com", "token")
+        pages = [[{}] * 100, [{"id": 1}]]
+        api.request = lambda path: pages.pop(0)
+        with patch("branchweft.action.MAX_PAGES", 2):
+            self.assertEqual(len(list(api.pages("/items"))), 101)
+        self.assertEqual(pages, [])
 
 
 if __name__ == "__main__":

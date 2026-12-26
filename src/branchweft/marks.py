@@ -101,3 +101,18 @@ def load_mark(repo=".", *, key=None, timeout=4.0):
     if git.resolve(sha) != sha:
         raise AnalysisError(f"The saved mark for {label!r} is no longer available locally. Save a new mark or restore the commit.")
     return sha
+
+
+def list_marks(repo=".", *, timeout=4.0):
+    """Return saved marks as sorted (kind, name, sha) rows without changing them."""
+    git = _Git(repo, timeout)
+    path, _, _, _ = _location(git, "list")
+    rows = []
+    for slot, sha in _read(path).items():
+        kind, _, name = slot.partition(":")
+        if kind == "branch":
+            name = name.removeprefix("refs/heads/")
+            rows.append(("branch", name, sha))
+        elif kind == "key":
+            rows.append(("named", name, sha))
+    return sorted(rows)

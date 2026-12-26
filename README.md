@@ -7,7 +7,7 @@
   <a href="https://github.com/metraflaxtech-png/branchweft/blob/main/pyproject.toml"><img alt="Zero Python runtime dependencies" src="https://img.shields.io/badge/Python_runtime_deps-0-1a7970"></a>
   <p><strong>Review only what changed.</strong></p>
   <p>A local Git CLI that shows which files changed since you last reviewed a pull request, even after a rebase.</p>
-  <p><code>pip install 'branchweft>=0.4.0'</code> · <code>uvx branchweft --reviewed HEAD~1 --open</code></p>
+  <p><code>pip install &quot;branchweft>=0.4.0&quot;</code> · <code>uvx branchweft --reviewed HEAD~1 --open</code></p>
   <p><a href="https://metraflaxtech-png.github.io/branchweft/review.html"><strong>Try the Live Interactive Demo</strong></a></p>
 </div>
 
@@ -27,7 +27,7 @@ branchweft mark  # after reviewing the new version
 
 For a real PR using an explicit checkpoint instead, replace the placeholder in `branchweft --reviewed <last-reviewed-sha> --open` with the commit you last reviewed. Add `--base <fixed-pr-base-sha>` to group paths against the original PR base.
 
-Runs locally, never fetches, never writes the Git index.
+The local CLI never fetches or writes the Git index. The optional GitHub Action can fetch missing review commits.
 
 <div align="center">
   <a href="https://metraflaxtech-png.github.io/branchweft/review.html"><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/review-hero.png" alt="Branchweft Review Delta compares two Click commits, showing 28 changed paths and 60 unchanged since review." width="800"></a>
@@ -71,10 +71,10 @@ A diff tells you where a branch ended. Branchweft also shows how it got there: w
 
 ## 30-second quickstart
 
-You need Python 3.10+ and Git. No config, network calls, or Python runtime dependencies once installed. The Review Delta example uses a repository with at least two commits.
+You need Python 3.10+ and Git. No config, network calls, or Python runtime dependencies for the local CLI once installed. The Review Delta example uses a repository with at least two commits.
 
 ```sh
-pip install 'branchweft>=0.4.0'
+pip install "branchweft>=0.4.0"
 cd your-repo
 branchweft --preflight --no-html    # terminal only, no report written
 branchweft --reviewed HEAD~1        # terminal + branchweft-review.html
@@ -108,6 +108,43 @@ With `--json`, stdout contains only versioned JSON. In the example above, the sh
 - **What “history only” means:** The path was touched in the scanned commits but isn't in the final path diff. That can happen when a temporary file is added then removed, or an edit is undone. It doesn't prove why it happened.
 
 ## GitHub Actions
+
+Add the following workflow to `.github/workflows/review-delta.yml`. It reads the latest submitted, non-dismissed review on the PR, compares that exact commit to the current head, and updates one summary comment. Before the first review, it compares with the PR merge base.
+
+```yaml
+name: Review delta
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: branchweft-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: metraflaxtech-png/branchweft@v0.5.0
+        id: review
+        with:
+          comment: 'true'
+          fail-on-empty: 'false'
+```
+
+Use a fixed, locally available `base-ref` to choose a different grouping base. Set `comment: 'false'` for summary-only runs (and change permissions to `pull-requests: read`). Fork PRs can have read-only tokens: the job summary is always written, and if a comment cannot be written the action returns `summary-only` rather than failing the comparison. Use the PR events above, not `pull_request_target`; the action does not run scripts from the PR checkout. The concurrency group prevents overlapping runs for one PR.
+
+Outputs: `changed-paths`, `reviewed-sha`, `head-sha`, `first-review` and `comment-status`. An empty delta reports zero changed paths and succeeds unless `fail-on-empty` is true. The action can fetch missing exact commits from the PR repository; if a rebased-away review checkpoint cannot be retrieved, it reports that error instead of silently substituting another revision. It includes path names and counts, not source patches.
+
+### Offline report artifact
 
 Generate a review artifact without commenting on the PR or sending its Git history to an outside service. Set checkout depth to 0 so Git can find the merge base. A generated artifact includes paths and commit subjects; check before sharing.
 

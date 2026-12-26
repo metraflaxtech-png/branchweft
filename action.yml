@@ -1,0 +1,51 @@
+name: Branchweft Review Delta
+description: Summarize what changed since the last submitted pull request review.
+author: Sangram More
+branding:
+  icon: git-pull-request
+  color: blue
+inputs:
+  base-ref:
+    description: Optional local base revision; defaults to the merge base of the PR base and head.
+    required: false
+    default: ''
+  comment:
+    description: Post or update one review summary comment when permissions allow.
+    required: false
+    default: 'true'
+  fail-on-empty:
+    description: Fail after reporting when there are no changed paths.
+    required: false
+    default: 'false'
+outputs:
+  changed-paths:
+    description: Number of paths changed since the review checkpoint.
+    value: ${{ steps.delta.outputs.changed-paths }}
+  reviewed-sha:
+    description: Exact reviewed commit, or merge base for the first review.
+    value: ${{ steps.delta.outputs.reviewed-sha }}
+  head-sha:
+    description: Exact pull request head commit.
+    value: ${{ steps.delta.outputs.head-sha }}
+  first-review:
+    description: Whether no submitted review was available.
+    value: ${{ steps.delta.outputs.first-review }}
+  comment-status:
+    description: created, updated, unchanged, disabled, stale, or summary-only.
+    value: ${{ steps.delta.outputs.comment-status }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      with:
+        python-version: '3.12'
+    - name: Report review delta
+      id: delta
+      shell: bash
+      env:
+        BRANCHWEFT_ACTION_PATH: ${{ github.action_path }}
+        BRANCHWEFT_TOKEN: ${{ github.token }}
+        BRANCHWEFT_BASE_REF: ${{ inputs.base-ref }}
+        BRANCHWEFT_COMMENT: ${{ inputs.comment }}
+        BRANCHWEFT_FAIL_ON_EMPTY: ${{ inputs.fail-on-empty }}
+      run: python -I "$BRANCHWEFT_ACTION_PATH/scripts/review_action.py"

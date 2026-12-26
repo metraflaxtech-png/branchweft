@@ -243,5 +243,33 @@ class EngineTests(unittest.TestCase):
             analyze(self.repo / "absent")
 
 
+def test_explicit_scan_ignores_other_checkout_git_environment(self):
+        self.write("shared", "base\n")
+        self.commit("base")
+        self.git("checkout", "-qb", "topic")
+        self.write("alpha", "repo a\n")
+        self.commit("alpha")
+        expected = analyze(self.repo)
+        other = self.repo.parent / "other"
+        other.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=other, check=True, env=self.env)
+        (other / "beta").write_text("repo b\n")
+        subprocess.run(["git", "add", "-A"], cwd=other, check=True, env=self.env)
+        subprocess.run(["git", "commit", "-qm", "beta"], cwd=other, check=True, env=self.env)
+        index_a = (self.repo / ".git" / "index").read_bytes()
+        index_b = (other / ".git" / "index").read_bytes()
+        hostile = {
+            "GIT_DIR": str(other / ".git"),
+            "GIT_WORK_TREE": str(other),
+            "GIT_INDEX_FILE": str(other / ".git" / "index"),
+        }
+        with patch.dict(os.environ, hostile):
+            result = analyze(self.repo)
+        self.assertEqual(result["head"]["sha"], expected["head"]["sha"])
+        self.assertEqual([row["path"] for row in result["files"]], ["alpha"])
+        self.assertEqual((self.repo / ".git" / "index").read_bytes(), index_a)
+        self.assertEqual((other / ".git" / "index").read_bytes(), index_b)
+
+
 if __name__ == "__main__":
     unittest.main()

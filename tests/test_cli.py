@@ -60,12 +60,12 @@ class CLITests(unittest.TestCase):
         scan.assert_called_once_with("project", base="one", head="two", max_commits=120, timeout=4.0)
 
     def test_snapshot_modes_reject_explicit_max_commits(self):
-        for mode in ("--review", "--preflight"):
+        for argv in (["--reviewed", "abc"], ["--preflight", "--base", "one", "--head", "two"]):
             for value in ("120", "121"):
                 captured = io.StringIO()
                 with contextlib.redirect_stderr(captured):
-                    code = main([mode, "--base", "one", "--head", "two", "--max-commits", value])
-                self.assertEqual(code, 2, (mode, value))
+                    code = main([*argv, "--max-commits", value])
+                self.assertEqual(code, 2, (argv, value))
                 self.assertIn("--max-commits applies only to history mode", captured.getvalue())
 
     def test_summary_color_modes(self):

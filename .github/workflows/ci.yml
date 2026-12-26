@@ -5,6 +5,7 @@ on:
   pull_request:
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   test:
     strategy:
@@ -26,3 +27,23 @@ jobs:
       - run: branchweft --html sample-report.html --top 3
       - run: branchweft --preflight --html sample-preflight.html --top 3
       - run: branchweft --reviewed HEAD~1 --base HEAD~2 --with-patch --html sample-review.html --top 3
+      - name: Exercise the composite action on this PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        uses: ./
+        id: review-delta
+        with:
+          comment: 'false'
+      - name: Validate action outputs
+        if: steps.review-delta.outcome == 'success'
+        env:
+          CHANGED: ${{ steps.review-delta.outputs.changed-paths }}
+          REVIEWED: ${{ steps.review-delta.outputs.reviewed-sha }}
+          HEAD_SHA: ${{ steps.review-delta.outputs.head-sha }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          COMMENT: ${{ steps.review-delta.outputs.comment-status }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CHANGED" =~ ^[0-9]+$ && "$REVIEWED" =~ ^[a-f0-9]{40}$ ]]
+          test "$HEAD_SHA" = "$EVENT_HEAD"
+          test "$COMMENT" = disabled

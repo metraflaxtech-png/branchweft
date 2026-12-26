@@ -150,3 +150,15 @@ class CLITests(unittest.TestCase):
             add_demo_navigation(target)
             self.assertEqual(target.read_text(encoding="utf-8"), rendered)
         self.assertEqual(rendered.replace("\r\n", "\n"), demo.replace("\r\n", "\n"))
+
+    def test_repo_named_argument_matches_positional(self):
+        captured = io.StringIO()
+        with patch("branchweft.cli.analyze", return_value=fixture()) as scan, contextlib.redirect_stdout(captured):
+            self.assertEqual(main(["--repo", "project", "--no-html"]), 0)
+        scan.assert_called_once_with("project", base="main", head="HEAD", max_commits=120, timeout=4.0)
+
+    def test_repo_positional_and_named_conflict(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as caught:
+                main(["project", "--repo", "other", "--no-html"])
+        self.assertEqual(caught.exception.code, 2)

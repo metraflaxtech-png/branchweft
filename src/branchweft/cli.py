@@ -105,6 +105,9 @@ def summary(report: dict, *, color: bool, limit: int) -> str:
                 path = f"{plain(hit['old_path'])} → {path}"
             tag = paint("history only", "35") if not hit["net"] else paint(plain(hit["status"]), "36")
             lines.append(f"  {hit['touches']:>3}  {path}  [{tag}]")
+        omitted = len(report["files"]) - (limit if limit else 0)
+        if omitted > 0:
+            lines.append(f"  ... and {omitted} more path{'s' if omitted != 1 else ''} omitted")
     lines.extend(f"  Note: {plain(w)}" for w in report.get("warnings", []))
     return "\n".join(lines)
 

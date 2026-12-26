@@ -1,4 +1,4 @@
-name: Release Branchweft v0.4.0
+name: Release Branchweft v0.5.0
 on:
   workflow_run:
     workflows: [CI]
@@ -25,7 +25,7 @@ jobs:
         github.event.workflow_run.head_repository.full_name == github.repository &&
         github.event.workflow_run.head_sha == github.sha &&
         github.event.workflow_run.conclusion == 'success' &&
-        startsWith(github.event.workflow_run.head_commit.message, 'Branchweft 0.4.0: Local review marks')))
+        startsWith(github.event.workflow_run.head_commit.message, 'Branchweft 0.5.0: GitHub review action')))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -55,8 +55,9 @@ jobs:
           set -euo pipefail
           python -m venv "$RUNNER_TEMP/check"
           p="$RUNNER_TEMP/check/bin"
-          "$p/pip" install --no-index --no-deps dist/branchweft-0.4.0-py3-none-any.whl
-          test "$("$p/branchweft" --version)" = "branchweft 0.4.0"
+          "$p/pip" install --no-index --no-deps dist/branchweft-0.5.0-py3-none-any.whl
+          test "$("$p/branchweft" --version)" = "branchweft 0.5.0"
+          "$p/python" -I -c "from branchweft.action import MARKER; assert MARKER.startswith('<!-- branchweft-review-delta:')"
           "$p/branchweft" --preflight --json | jq -e '.kind == "preflight"'
           "$p/branchweft" --preflight --html "$RUNNER_TEMP/preflight.html"
           grep -Fq 'Know what you’re committing.' "$RUNNER_TEMP/preflight.html"
@@ -73,8 +74,8 @@ jobs:
         with:
           name: verified-release-distributions
           path: |
-            dist/branchweft-0.4.0-py3-none-any.whl
-            dist/branchweft-0.4.0.tar.gz
+            dist/branchweft-0.5.0-py3-none-any.whl
+            dist/branchweft-0.5.0.tar.gz
           if-no-files-found: error
   github-release:
     needs: verify
@@ -94,18 +95,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view v0.4.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v0.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'The release already exists; rerun only failed jobs instead.'
             exit 1
           fi
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.4.0" >/dev/null 2>&1; then
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.5.0" >/dev/null 2>&1; then
             echo 'The tag already exists; refusing to reuse or move it.'
             exit 1
           fi
-          gh release create v0.4.0 dist/branchweft-0.4.0-py3-none-any.whl dist/branchweft-0.4.0.tar.gz \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v0.4.0 · Local review marks" \
-            --notes-file docs/releases/v0.4.0.md
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.4.0" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create v0.5.0 dist/branchweft-0.5.0-py3-none-any.whl dist/branchweft-0.5.0.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v0.5.0 · GitHub review action" \
+            --notes-file docs/releases/v0.5.0.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.5.0" --jq .object.sha)" = "$GITHUB_SHA"
   publish:
     needs: github-release
     runs-on: ubuntu-latest

@@ -173,3 +173,20 @@ class PreflightTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(main([str(self.repo), "--preflight", "--html", str(html)]), 0)
         self.assertIn("Know what you’re committing.", html.read_text(encoding="utf-8"))
+
+    def test_clean_filter_is_never_executed(self):
+        import sys
+
+        if sys.platform == "win32":
+            self.skipTest("shell-specific clean filter fixture")
+        self.baseline()
+        marker = self.repo / "clean-filter-ran"
+        self.put(".gitattributes", "tracked.txt filter=scratch\n")
+        self.put("tracked.txt", "changed\n")
+        self.git("config", "filter.scratch.clean", f"touch {marker}; cat")
+        report = preflight(self.repo)
+        self.assertFalse(marker.exists())
+        self.assertIn("tracked.txt", [f["path"] for f in report["files"]])
+        self.assertTrue(
+            any("content filters were not run" in w for w in report["warnings"])
+        )

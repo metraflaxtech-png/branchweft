@@ -90,6 +90,19 @@ A diff tells you where a branch ended. Branchweft also shows how it got there: w
 | --- | --- |
 | <img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/terminal-preview.svg" alt="Terminal summary showing Flask's 36 commits and two history-only paths."> | <a href="https://metraflaxtech-png.github.io/branchweft/"><img src="https://raw.githubusercontent.com/metraflaxtech-png/branchweft/main/assets/report-preview.svg" alt="Report with a commit lane, paths filter and evidence panel."></a> |
 
+## Install
+
+Choose one of the following ways to run Branchweft. Git is required.
+
+| Method | Command |
+| --- | --- |
+| pip (Python 3.10+) | `pip install "branchweft>=0.6.0"` |
+| uvx (run without installing globally) | `uvx branchweft --help` |
+| Homebrew | `brew install metraflaxtech-png/tap/branchweft` |
+| GitHub CLI extension | `gh extension install metraflaxtech-png/gh-branchweft` |
+
+After installing with pip or Homebrew, run `branchweft --help`. For the GitHub CLI extension, run `gh branchweft --help`; it uses an installed Branchweft, or falls back to uvx or pipx.
+
 ## 30-second quickstart
 
 You need Python 3.10+ and Git. No config, network calls, or Python runtime dependencies for the offline commands once installed. The optional `pr` command needs GitHub authentication and network access. The Review Delta example uses a repository with at least two commits.

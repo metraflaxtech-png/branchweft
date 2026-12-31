@@ -9,7 +9,7 @@ import unittest
 
 from branchweft.cli import main, render_report
 from branchweft.engine import AnalysisError
-from branchweft.preflight import _status, preflight
+from branchweft.preflight import _status, preflight, terminal
 
 
 class PreflightTests(unittest.TestCase):
@@ -206,6 +206,29 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(
             any("Showing 2 of 5 paths" in w for w in report["warnings"])
         )
+        text = terminal(report, color=False, limit=1, plain=str)
+        self.assertIn("1 more path omitted", text)
+        self.assertIn("Showing 2 of 5 paths", text)
+
+    def test_terminal_reports_only_rows_hidden_by_a_positive_top_limit(self):
+        for name in ("a.txt", "b.txt", "c.txt"):
+            self.put(name, "new\n")
+        report = preflight(self.repo)
+        for limit, shown, notice in (
+            (0, 0, None),
+            (1, 1, "2 more paths omitted"),
+            (2, 2, "1 more path omitted"),
+            (3, 3, None),
+            (5, 3, None),
+        ):
+            with self.subTest(limit=limit):
+                text = terminal(report, color=False, limit=limit, plain=str)
+                self.assertIn("3 untracked", text)
+                self.assertEqual(text.count("[untracked]"), shown)
+                if notice:
+                    self.assertIn(notice, text)
+                else:
+                    self.assertNotIn("omitted", text)
 
 
     def test_terminal_shows_conflict_count_with_top_zero(self):

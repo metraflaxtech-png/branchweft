@@ -19,6 +19,7 @@ from .preflight import preflight, terminal as preflight_summary
 from .review import review_delta, terminal as review_summary
 from .action import ActionError
 from .pr import pr_delta
+from .mr import mr_delta
 
 REPORT_MARK = "<!--BRANCHWEFT_REPORT_V1-->"
 DATA_MARK = "<!--BRANCHWEFT_DATA-->"
@@ -180,16 +181,26 @@ def _mark_main(argv: list[str]) -> int:
     return 0
 
 
-def _pr_main(argv: list[str]) -> int:
+def _pr_main(argv: list[str], *, merge_request: bool = False) -> int:
     parser = argparse.ArgumentParser(
-        prog="branchweft pr",
-        description="Compare your latest submitted GitHub review with the current pull request head.",
+        prog="branchweft mr" if merge_request else "branchweft pr",
+        description=("Compare an explicit checkpoint with the current GitLab.com merge request diff."
+                     if merge_request else
+                     "Compare your latest submitted GitHub review with the current pull request head."),
     )
-    parser.add_argument("number", type=int, help="positive GitHub pull request number")
-    parser.add_argument("--repo", metavar="OWNER/NAME", help="GitHub repository (default: current checkout's remote)")
-    parser.add_argument("--timeout", type=_timeout, default=15.0, metavar="SECONDS", help="Git analysis deadline")
+    if merge_request:
+        parser.add_argument("number", type=int, help="positive GitLab merge request IID")
+        parser.add_argument("--project", required=True, metavar="GROUP/PROJECT", help="target GitLab.com project path (subgroups supported)")
+        parser.add_argument("--reviewed", required=True, metavar="SHA", help="exact locally available reviewed commit (not inferred from approvals)")
+        parser.add_argument("--repo", default=".", metavar="PATH", help="local Git checkout containing all three commits")
+    else:
+        parser.add_argument("number", type=int, help="positive GitHub pull request number")
+        parser.add_argument("--repo", metavar="OWNER/NAME", help="GitHub repository (default: current checkout's remote)")
+    parser.add_argument("--timeout", type=_timeout, default=15.0, metavar="SECONDS", help="Git analysis deadline and each API request timeout" if merge_request else "Git analysis deadline")
     parser.add_argument("--top", type=int, default=10, metavar="N", help="terminal file rows, 0 for none")
-    parser.add_argument("--with-patch", action="store_true", help="include bounded source patch previews")
+    patch_mode = parser.add_mutually_exclusive_group()
+    patch_mode.add_argument("--with-patch", action="store_true", help="include bounded source patch previews")
+    patch_mode.add_argument("--word-diff", action="store_true", help="include bounded word-level diff previews")
     parser.add_argument("--html", type=Path, metavar="PATH", help="HTML output (default: branchweft-review.html)")
     parser.add_argument("--no-html", action="store_true", help="print a summary without writing a report")
     parser.add_argument("--json", action="store_true", help="emit versioned JSON; no HTML unless requested")
@@ -198,14 +209,20 @@ def _pr_main(argv: list[str]) -> int:
     parser.add_argument("--color", choices=("auto", "always", "never"), default="auto")
     args = parser.parse_args(argv)
     if args.number <= 0:
-        parser.error("pull request number must be positive")
+        parser.error("merge request IID must be positive" if merge_request else "pull request number must be positive")
     if args.top < 0:
         parser.error("--top must not be negative")
     if args.no_html and (args.html or args.open):
         parser.error("--no-html cannot be combined with --html or --open")
     output = None if args.no_html or (args.json and not (args.html or args.open)) else args.html or Path("branchweft-review.html")
     try:
-        report = pr_delta(args.number, repository=args.repo, timeout=args.timeout, with_patch=args.with_patch)
+        if merge_request:
+            report = mr_delta(args.number, project=args.project, reviewed=args.reviewed,
+                              checkout=args.repo, timeout=args.timeout, with_patch=args.with_patch,
+                              word_diff=args.word_diff)
+        else:
+            report = pr_delta(args.number, repository=args.repo, timeout=args.timeout,
+                              with_patch=args.with_patch, word_diff=args.word_diff)
         if output is not None:
             write_report(output, [report], force=args.force)
     except (ActionError, AnalysisError, OSError, ValueError) as exc:
@@ -237,9 +254,11 @@ def main(argv: list[str] | None = None) -> int:
         return _mark_main(argv[1:])
     if argv[:1] == ["pr"]:
         return _pr_main(argv[1:])
+    if argv[:1] == ["mr"]:
+        return _pr_main(argv[1:], merge_request=True)
     parser = argparse.ArgumentParser(
         prog="branchweft", description="See the work a Git branch did, not just the diff it left behind.",
-        epilog="Save a review checkpoint with branchweft mark [REF], or look up a previous GitHub review with branchweft pr NUMBER. Use --help after either command for options.",
+        epilog="Save a review checkpoint with branchweft mark [REF], or look up a previous GitHub review with branchweft pr NUMBER. Use branchweft mr IID with an explicit GitLab.com review checkpoint. Use --help after each command for options.",
     )
     parser.add_argument("repo", nargs="?", default=None, help="path to a local Git repository")
     parser.add_argument("--repo", dest="repo_named", metavar="PATH", help="path to a local Git repository (named alternative to the positional checkout)")
@@ -249,7 +268,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--reviewed", metavar="REF", help="compare the exact last-reviewed commit with --head; optional --base groups review paths")
     mode.add_argument("--since-mark", action="store_true", help="compare the saved local review mark with --head")
     parser.add_argument("--key", metavar="NAME", help="use a custom saved mark with --since-mark")
-    parser.add_argument("--with-patch", action="store_true", help="include bounded source patch previews in a review-delta report")
+    patch_mode = parser.add_mutually_exclusive_group()
+    patch_mode.add_argument("--with-patch", action="store_true", help="include bounded source patch previews in a review-delta report")
+    patch_mode.add_argument("--word-diff", action="store_true", help="include bounded word-level diff previews in a review-delta report")
     parser.add_argument("--base", help="explicit base ref (exact snapshot in review-delta mode)")
     parser.add_argument("--head", help="head ref (default: HEAD)")
     parser.add_argument("--max-commits", type=_bounded_int, default=None, metavar="N", help="history window, 1–500")
@@ -278,6 +299,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--key requires --since-mark")
     if args.with_patch and not review_mode:
         parser.error("--with-patch requires --reviewed or --since-mark")
+    if args.word_diff and not review_mode:
+        parser.error("--word-diff requires --reviewed or --since-mark")
     if review_mode and args.max_commits is not None:
         parser.error("--reviewed and --since-mark compare exact snapshots, not a history window")
     default_output = Path("branchweft-preflight.html" if args.preflight else
@@ -288,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
             report = preflight(args.repo, timeout=args.timeout)
         elif review_mode:
             reviewed = load_mark(args.repo, key=args.key, timeout=args.timeout) if args.since_mark else args.reviewed
-            report = review_delta(args.repo, reviewed=reviewed, head=args.head, base=args.base, timeout=args.timeout, with_patch=args.with_patch)
+            report = review_delta(args.repo, reviewed=reviewed, head=args.head, base=args.base, timeout=args.timeout, with_patch=args.with_patch, word_diff=args.word_diff)
         else:
             report = analyze(args.repo, base=args.base, head=args.head, max_commits=120 if args.max_commits is None else args.max_commits, timeout=args.timeout)
         if output is not None:

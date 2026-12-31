@@ -157,9 +157,11 @@ def _object_store(git):
     return Path(path).as_posix() if Path(path).is_dir() else None
 
 
-def pr_delta(number, *, repository=None, checkout=".", timeout=15.0, with_patch=False,
+def pr_delta(number, *, repository=None, checkout=".", timeout=15.0, with_patch=False, word_diff=False,
              api_factory=GitHub, token_factory=github_token, ensure_commit=_fetch_commit):
     """Compare the authenticated reviewer's latest submitted commit to the PR head."""
+    if with_patch and word_diff:
+        raise ActionError("Choose either unified or word diff previews, not both.")
     git = _Git(checkout, timeout)
     repository = repository_name(repository) if repository is not None else local_repository(git)
     if type(number) is not int or number <= 0:
@@ -188,7 +190,7 @@ def pr_delta(number, *, repository=None, checkout=".", timeout=15.0, with_patch=
             raise ActionError("No merge base is available for the current PR. Fetch full history or use a full local checkout.")
         anchor = exact_sha(anchor.decode("ascii").strip())
         report = review_delta(scratch, reviewed=reviewed, head=head, base=anchor,
-                              timeout=timeout, with_patch=with_patch, _git_env=_clean_env())
+                              timeout=timeout, with_patch=with_patch, word_diff=word_diff, _git_env=_clean_env())
     # Do not claim that a superseded force-push is the current head.
     current = api.request(f"/repos/{repository}/pulls/{number}")
     try:

@@ -145,6 +145,150 @@ class ReviewTests(unittest.TestCase):
         for i, path in enumerate(paths):
             self.assertIn(f"+marker-{i}", rows[path]["patch"]["text"])
 
+    def test_type_change_pairs_both_patches_without_shifting_neighbors(self):
+        # Record the symlink in the Git index, even on systems without symlink privileges.
+        for name in ("a", "mode", "z"):
+            self.write(name, f"original-{name}\n")
+        self.git("add", "-A")
+        self.git("update-index", "--chmod=+x", "mode")
+        self.git("commit", "-qm", "executable")
+        for name in ("a", "z"):
+            self.write(name, f"revised-{name}\n")
+        self.git("add", "a", "z")
+        self.write("mode", "target-path")
+        target = self.git("hash-object", "-w", "mode")
+        self.git("update-index", "--cacheinfo", f"120000,{target},mode")
+        self.git("commit", "-qm", "symlink")
+
+        for old, new, source, dest in (("HEAD~1", "HEAD", "100755", "120000"),
+                                       ("HEAD", "HEAD~1", "120000", "100755")):
+            plain = review_delta(self.repo, reviewed=old, head=new)
+            for option in ("with_patch", "word_diff"):
+                with self.subTest(source=source, option=option):
+                    report = review_delta(self.repo, reviewed=old, head=new, **{option: True})
+                    self.assertEqual(report["summary"], plain["summary"])
+                    rows = {row["path"]: row for row in report["files"]}
+                    self.assertEqual(set(rows), {"a", "mode", "z"})
+                    self.assertEqual(rows["mode"]["since_review"]["status"], "type-changed")
+                    text = rows["mode"]["patch"]["text"]
+                    self.assertEqual(text.count("diff --git "), 2)
+                    self.assertIn("deleted file mode " + source, text)
+                    self.assertIn("new file mode " + dest, text)
+                    self.assertIn("original-mode", text)
+                    self.assertIn("target-path", text)
+                    for name in ("a", "z"):
+                        other = rows[name]["patch"]["text"]
+                        self.assertIn(f"revised-{name}", other)
+                        self.assertNotIn("target-path", other)
+                        self.assertNotIn(f"revised-{name}", text)
+
+    def test_type_change_requires_matching_blocks_and_shares_preview_budget(self):
+        from unittest import mock
+        from branchweft import review
+
+        raw = b":100755 120000 fadeabcd deadbeef T\0mode\0\0"
+        header = b"diff --git a/mode b/mode\n"
+        deleted = header + b"deleted file mode 100755\n"
+        added = header + b"new file mode 120000\n"
+        git = mock.Mock()
+        for word in (False, True):
+            for malformed in (raw + deleted, raw + added + deleted, raw + deleted + added + added,
+                              raw + deleted + added.replace(b"mode b/mode", b"z b/z"),
+                              raw + deleted.replace(b"100755", b"100644") + added,
+                              raw + deleted + added.replace(b"120000", b"100755"),
+                              raw.replace(b" T", b" M") + deleted + added):
+                git.run.return_value = malformed
+                with self.subTest(word=word, data=malformed), self.assertRaisesRegex(AnalysisError, "paired safely"):
+                    review._patches(git, "a", "b", word_diff=word)
+            git.run.return_value = raw + deleted + added
+            for per_file, total in ((80, 200), (200, 80)):
+                with mock.patch.object(review, "PATCH_LIMIT", per_file), \
+                        mock.patch.object(review, "TOTAL_PATCH_LIMIT", total):
+                    patches, clipped = review._patches(git, "a", "b", word_diff=word)
+                self.assertTrue(clipped)
+                self.assertTrue(patches[b"mode"]["truncated"])
+                self.assertEqual(patches[b"mode"]["text"].encode(), (deleted + added)[:80])
+
+    def test_word_diff_is_opt_in_and_keeps_line_evidence(self):
+        self.write("text", "hello old world\nspaces x\n")
+        self.write("bin", b"\x00old")
+        self.write("space.txt", "abc\n")
+        base = self.commit("base")
+        self.write("text", "hello new world\nspaces    x\n")
+        self.write("bin", b"\x00new")
+        self.write("space.txt", " abc\n")
+        self.write("markup", "</script><script>alert(1)</script>\n")
+        self.commit("change")
+        self.write("text", "dirty-worktree-not-in-snapshot\n")
+        self.write("untracked", "untracked-not-in-snapshot\n")
+        plain = review_delta(self.repo, reviewed=base)
+        line = review_delta(self.repo, reviewed=base, with_patch=True)
+        word = review_delta(self.repo, reviewed=base, word_diff=True)
+        self.assertEqual(word["summary"], line["summary"])
+        self.assertEqual(word["counts"], line["counts"])
+        self.assertTrue(word["includes_patches"])
+        self.assertTrue(all(row["patch"] is None for row in plain["files"]))
+        self.assertTrue(all("format" not in row["patch"] for row in line["files"]))
+        rows = {r["path"]: r["patch"] for r in word["files"]}
+        self.assertNotIn("untracked", rows)
+        self.assertNotIn("dirty-worktree-not-in-snapshot", rows["text"]["text"])
+        self.assertEqual(rows["text"]["format"], "word")
+        self.assertIn("-old\n+new\n", rows["text"]["text"])
+        self.assertIn("- \n+    \n", rows["text"]["text"])
+        self.assertIn("+ \n abc\n", rows["space.txt"]["text"])
+        self.assertIn("Binary files", rows["bin"]["text"])
+        html = render_report([word])
+        self.assertNotIn("</script><script>alert(1)</script>", html)
+        self.assertIn(r"\u003c/script\u003e", html)
+
+    @unittest.skipIf(os.name == "nt", "control characters in names unsupported")
+    def test_word_diff_pairs_weird_paths_and_bounds_output(self):
+        from unittest import mock
+        from branchweft import review
+
+        base = self.commit("base")
+        for i, path in enumerate(("tab\there", "snow\n雪", "--flag", ":path")):
+            self.write(path, f"marker-{i}\ndiff --git fake header\n" + "more " * 300)
+        self.commit("change")
+        with mock.patch.object(review, "TOTAL_PATCH_LIMIT", 250):
+            limited = review_delta(self.repo, reviewed=base, word_diff=True)
+        patches = [row["patch"] for row in limited["files"]]
+        self.assertTrue(any(p["truncated"] for p in patches))
+        self.assertLessEqual(sum(len(p["text"].encode()) for p in patches), 250)
+        whole = review_delta(self.repo, reviewed=base, word_diff=True)
+        rows = {r["path"]: r["patch"]["text"] for r in whole["files"]}
+        for i, path in enumerate(("tab\there", "snow\n雪", "--flag", ":path")):
+            self.assertIn(f"+marker-{i}", rows[path])
+
+    def test_word_diff_replacement_bytes_count_towards_total_budget(self):
+        from unittest import mock
+        from branchweft import review
+
+        base = self.commit("base")
+        for path in ("first", "second"):
+            self.write(path, b"\xff" * 100)
+        self.commit("change")
+        with mock.patch.object(review, "TOTAL_PATCH_LIMIT", 500):
+            report = review_delta(self.repo, reviewed=base, word_diff=True)
+        patches = [row["patch"] for row in report["files"]]
+        self.assertLessEqual(sum(len(p["text"].encode("utf-8")) for p in patches), 500)
+        self.assertTrue(any(p["truncated"] for p in patches))
+
+    def test_word_diff_cli_json_and_incompatible_modes(self):
+        self.write("text", "old word\n")
+        base = self.commit("base")
+        self.write("text", "new word\n")
+        self.commit("change")
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            self.assertEqual(main([str(self.repo), "--reviewed", base,
+                                   "--word-diff", "--json"]), 0)
+        self.assertEqual(json.loads(stream.getvalue())["files"][0]["patch"]["format"], "word")
+        for args in (["--word-diff"], ["--preflight", "--word-diff"],
+                     ["--reviewed", base, "--word-diff", "--with-patch"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                main([str(self.repo), *args])
+
     def test_patch_limit_and_no_change(self):
         base = self.commit("base")
         self.write("big", "hello\n" * 6000)

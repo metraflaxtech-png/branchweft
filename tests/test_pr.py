@@ -107,6 +107,23 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(self.git(self.repo, "show-ref"), self.before)
         self.assertEqual(self.git(self.repo, "status", "--porcelain"), "")
 
+    def test_word_diff_uses_existing_local_review_objects(self):
+        report = self.run_delta(word_diff=True)
+        self.assertEqual(report["summary"]["changed"], 2)
+        for row in report["files"]:
+            if row["since_review"]:
+                self.assertEqual(row["patch"]["format"], "word")
+                self.assertIn("-first\n+second\n", row["patch"]["text"])
+            else:
+                self.assertIsNone(row["patch"])
+        self.assertEqual(self.git(self.repo, "show-ref"), self.before)
+        self.assertEqual(self.git(self.repo, "status", "--porcelain"), "")
+        stream = io.StringIO()
+        with patch("branchweft.cli.pr_delta", return_value=report) as delta, contextlib.redirect_stdout(stream):
+            self.assertEqual(main(["pr", "42", "--repo", "example/project", "--word-diff", "--json"]), 0)
+        delta.assert_called_once_with(42, repository="example/project", timeout=15.0,
+                                      with_patch=False, word_diff=True)
+
     def test_explicit_repository_outside_checkout_fetches_exact_commits(self):
         fetched = []
         def ensure(path, sha, repository, token):
@@ -184,7 +201,7 @@ class PullRequestTests(unittest.TestCase):
             self.assertEqual(main(["pr", "42", "--repo", "example/project", "--json", "--html", str(target)]), 0)
         self.assertEqual(json.loads(stream.getvalue())["reviewed"]["sha"], self.old)
         self.assertTrue(target.is_file())
-        delta.assert_called_once_with(42, repository="example/project", timeout=15.0, with_patch=False)
+        delta.assert_called_once_with(42, repository="example/project", timeout=15.0, with_patch=False, word_diff=False)
         err = io.StringIO()
         with patch("branchweft.cli.pr_delta", side_effect=ActionError("no review")), contextlib.redirect_stderr(err):
             self.assertEqual(main(["pr", "42", "--no-html"]), 2)

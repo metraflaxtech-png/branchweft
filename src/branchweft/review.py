@@ -28,34 +28,65 @@ def _changes(git, before, after):
                         "--raw", "--numstat", "-z", before, after, "--"))
 
 
-def _patches(git, before, after):
+def _patches(git, before, after, *, word_diff=False):
     """Pair raw NUL-delimited paths with patch blocks in the same Git output.
 
     Each patch starts with an unprefixed diff header. A hunk line begins with
     space, +, or -, so even source text resembling a header cannot split it.
     Git's raw list is emitted in the same order, with renames disabled.
     """
+    # Porcelain prefixes every run, and represents newlines with "~" lines.
+    # Explicit regex includes horizontal whitespace rather than hiding it.
+    word_args = ("--word-diff=porcelain", "--word-diff-regex=[^[:space:]]+|[[:blank:]]+|.") if word_diff else ()
     data = git.run("diff", "--raw", "-z", "--patch", "--no-ext-diff", "--no-textconv",
                    "--no-color", "--no-relative", "--no-renames", "--ignore-submodules=none",
-                   "--submodule=short", before, after, "--")
+                   "--submodule=short", *word_args, before, after, "--")
     if not data:
         return {}, False
     raw, separator, body = data.partition(b"\0\0")
     fields = raw.split(b"\0")
-    blocks = re.split(rb"(?m)(?=^diff --git )", body)
-    blocks = blocks[1:] if blocks and blocks[0] == b"" else []
-    if not separator or len(fields) % 2 or len(fields) // 2 != len(blocks):
-        raise AnalysisError("Git returned patch blocks that cannot be paired safely with paths. Retry without --with-patch.")
+    blocks = iter(re.split(rb"(?m)(?=^diff --git )", body))
+    option = "--word-diff" if word_diff else "--with-patch"
+    error = f"Git returned patch blocks that cannot be paired safely with paths. Retry without {option}."
+    if not separator or len(fields) % 2 or next(blocks) != b"":
+        raise AnalysisError(error)
     patches = {}
     remaining = TOTAL_PATCH_LIMIT
     truncated = False
-    for path, block in zip(fields[1::2], blocks):
+    for raw_entry, path in zip(fields[::2], fields[1::2]):
+        entry = re.fullmatch(rb":([0-7]{6}) ([0-7]{6}) [0-9a-f]+ [0-9a-f]+ ([ADMT])", raw_entry)
+        block = next(blocks, b"")
+        if not entry or not path or path in patches or not block:
+            raise AnalysisError(error)
+        if entry[3] == b"T":
+            # Git emits one raw type change, but deletes and recreates the path
+            # in two adjacent patches. Check both headers before consuming it.
+            second = next(blocks, b"")
+            header = block.partition(b"\n")[0]
+            if (entry[1][:3] == entry[2][:3]
+                    or not block.startswith(header + b"\ndeleted file mode " + entry[1] + b"\n")
+                    or not second.startswith(header + b"\nnew file mode " + entry[2] + b"\n")):
+                raise AnalysisError(error)
+            block += second
         cut = min(PATCH_LIMIT, remaining)
         kept = block[:cut]
         clipped = len(kept) != len(block)
         truncated |= clipped
         remaining -= len(kept)
-        patches[path] = {"text": kept.decode("utf-8", "replace"), "truncated": clipped}
+        text = kept.decode("utf-8", "replace")
+        if word_diff or entry[3] == b"T":
+            # Replacement characters may expand invalid UTF-8; bound the
+            # actual serialized text too, without cutting a UTF-8 character.
+            encoded = text.encode("utf-8")
+            if len(encoded) > cut:
+                text = encoded[:cut].decode("utf-8", "ignore")
+                clipped = truncated = True
+            remaining -= max(0, len(text.encode("utf-8")) - len(kept))
+        patches[path] = {"text": text, "truncated": clipped}
+        if word_diff:
+            patches[path]["format"] = "word"
+    if next(blocks, None) is not None:
+        raise AnalysisError(error)
     return patches, truncated
 
 
@@ -67,13 +98,16 @@ def _evidence(row):
 
 def review_delta(repo: str | Path = ".", *, reviewed: str, head: str = "HEAD",
                  base: str | None = None, timeout: float = 4.0, with_patch: bool = False,
-                 _git_env=None) -> dict:
+                 word_diff: bool = False, _git_env=None) -> dict:
     """Compare reviewed and current commits directly, optionally against a fixed base.
 
     No implicit merge-base substitution: this mode compares the exact snapshots
     supplied. With a base, paths identical to their base state disappear from the
     current review; they may still need the reviewer to acknowledge the removal.
     """
+    if with_patch and word_diff:
+        raise AnalysisError("Choose either unified or word diff previews, not both.")
+    include_patches = with_patch or word_diff
     if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
         raise AnalysisError("The timeout must be a positive number.")
     for ref in (reviewed, head, base):
@@ -104,9 +138,10 @@ def review_delta(repo: str | Path = ".", *, reviewed: str, head: str = "HEAD",
         warnings.append("The fixed base is not an ancestor visible for both revisions. Base drift may be included; verify that this is the intended comparison.")
 
     delta = _changes(git, old["sha"], current["sha"])
-    patches, patch_truncated = _patches(git, old["sha"], current["sha"]) if with_patch else ({}, False)
-    if with_patch and patches.keys() != delta.keys():
-        raise AnalysisError("Git returned inconsistent patch paths. Retry without --with-patch.")
+    patches, patch_truncated = (_patches(git, old["sha"], current["sha"], word_diff=word_diff)
+                                if include_patches else ({}, False))
+    if include_patches and patches.keys() != delta.keys():
+        raise AnalysisError("Git returned inconsistent patch paths. Retry without " + ("--word-diff." if word_diff else "--with-patch."))
     if patch_truncated:
         warnings.append("Patch previews are truncated at per-file or report byte limits; use Git for the full patch.")
     before = _changes(git, anchor["sha"], old["sha"]) if anchor else {}
@@ -138,7 +173,7 @@ def review_delta(repo: str | Path = ".", *, reviewed: str, head: str = "HEAD",
     git.check()
     return {
         "schema_version": 1, "kind": "review_delta", "repo": name,
-        "base": anchor, "reviewed": old, "head": current, "includes_patches": with_patch,
+        "base": anchor, "reviewed": old, "head": current, "includes_patches": include_patches,
         "counts": counts, "summary": {"changed": len(delta), "previous_paths": len(before) if anchor else None,
                                        "current_paths": len(after) if anchor else None,
                                        "added": sum(row["added"] or 0 for row in delta.values()),

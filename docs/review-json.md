@@ -9,6 +9,12 @@ Using `--json` without an explicit report option writes no HTML report. To
 save the JSON, redirect stdout as shown below. Add `--html <path>` if you
 also want an HTML report.
 
+## GitLab.com merge request metadata
+
+The GitLab.com command `branchweft mr IID --project GROUP/PROJECT --reviewed SHA --json` returns the same review-delta schema with an additional `merge_request` object containing the target project path, project-local IID, URL, `checkpoint_source: "explicit"`, and GitLab's exact `diff_refs` (`base_sha`, `head_sha`, `start_sha`). The reviewed SHA is explicitly supplied by the caller, not derived from approval state. The three compared commits must already be available in the local repository. The endpoint's current head and latest diff refs must agree and are rechecked after comparison.
+
+See the [GitLab merge request API](https://docs.gitlab.com/api/merge_requests/) for the diff-ref definitions.
+
 ## Runnable example
 
 With Branchweft installed, run these commands in a shell. They create a disposable
@@ -129,7 +135,7 @@ part of the base-to-current diff.
   change. Without a base, `previous` and `current` are always `null`.
   Binary files have `added: null` and `deleted: null` inside their evidence
   object, even though they count as changed paths.
-- **`includes_patches`, `files[].patch`** — Without `--with-patch`,
+- **`includes_patches`, `files[].patch`** — Without either `--with-patch` or `--word-diff`,
   `includes_patches` is `false` and each row's `patch` is `null`.
   The third command sets `includes_patches` to `true`, adding a
   `{"text": "...", "truncated": false}` object for changed paths only.
@@ -138,6 +144,13 @@ part of the base-to-current diff.
   Unchanged rows still have `patch: null`. Previews are capped at 12,000 bytes
   per file and 600,000 bytes across the report; `truncated` flags a clipped
   preview. Use Git for the full patch and review the JSON before sharing it.
+  With `--word-diff` instead of `--with-patch`, the same patch object has
+  an additional `"format": "word"` field. Its text is Git word-diff porcelain:
+  runs beginning with space, `-` or `+` represent unchanged, removed or
+  added text; a standalone `~` represents a newline. This is not an applicable
+  unified patch and may not show line-ending changes. The same byte budgets
+  apply; line counts and path grouping remain unchanged. Pristine unified
+  patch objects have no `format` key.
 - **`warnings`** — Non-fatal notes such as non-ancestor comparisons or
   truncation. At most 4,000 file rows are returned; if that limit is exceeded,
   a warning reports the displayed and full counts. `counts` and `summary`

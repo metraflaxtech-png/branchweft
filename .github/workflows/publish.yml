@@ -1,4 +1,4 @@
-name: Release Branchweft v0.7.0
+name: Release Branchweft v0.8.0
 on:
   workflow_run:
     workflows: [CI]
@@ -26,7 +26,7 @@ jobs:
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_sha == github.sha &&
         github.event.workflow_run.conclusion == 'success' &&
-        startsWith(github.event.workflow_run.head_commit.message, 'Branchweft 0.7.0: Review workflow refinements')))
+        startsWith(github.event.workflow_run.head_commit.message, 'Branchweft 0.8.0: GitLab merge requests and word previews')))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           subject=$(git log -1 --format=%s)
-          release_subject='^Branchweft 0[.]7[.]0: Review workflow refinements( \(#[0-9]+\))?$'
+          release_subject='^Branchweft 0[.]8[.]0: GitLab merge requests and word previews( \(#[0-9]+\))?$'
           [[ "$subject" =~ $release_subject ]]
       - uses: actions/setup-python@v5
         with:
@@ -64,9 +64,12 @@ jobs:
           set -euo pipefail
           python -m venv "$RUNNER_TEMP/check"
           p="$RUNNER_TEMP/check/bin"
-          "$p/pip" install --no-index --no-deps dist/branchweft-0.7.0-py3-none-any.whl
-          test "$("$p/branchweft" --version)" = "branchweft 0.7.0"
+          "$p/pip" install --no-index --no-deps dist/branchweft-0.8.0-py3-none-any.whl
+          test "$("$p/branchweft" --version)" = "branchweft 0.8.0"
           "$p/branchweft" pr --help | grep -Fq -- "--repo"
+          "$p/branchweft" mr --help | grep -Fq -- "--reviewed"
+          "$p/branchweft" --reviewed HEAD~1 --word-diff --json \
+            | jq -e '.kind == "review_delta" and .includes_patches and any(.files[]; .patch.format == "word")'
           "$p/python" -I -c "from branchweft.action import MARKER; assert MARKER.startswith('<!-- branchweft-review-delta:')"
           "$p/branchweft" --preflight --json | jq -e '.kind == "preflight"'
           "$p/branchweft" --preflight --html "$RUNNER_TEMP/preflight.html"
@@ -86,8 +89,8 @@ jobs:
         with:
           name: verified-release-distributions
           path: |
-            dist/branchweft-0.7.0-py3-none-any.whl
-            dist/branchweft-0.7.0.tar.gz
+            dist/branchweft-0.8.0-py3-none-any.whl
+            dist/branchweft-0.8.0.tar.gz
           if-no-files-found: error
   github-release:
     needs: verify
@@ -122,12 +125,12 @@ jobs:
             fi
             rm -f "$response"
           }
-          require_absent "repos/$GITHUB_REPOSITORY/releases/tags/v0.7.0"
-          require_absent "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.7.0"
-          gh release create v0.7.0 dist/branchweft-0.7.0-py3-none-any.whl dist/branchweft-0.7.0.tar.gz \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v0.7.0 · Review workflow refinements" \
-            --notes-file docs/releases/v0.7.0.md
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.7.0" --jq .object.sha)" = "$GITHUB_SHA"
+          require_absent "repos/$GITHUB_REPOSITORY/releases/tags/v0.8.0"
+          require_absent "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.8.0"
+          gh release create v0.8.0 dist/branchweft-0.8.0-py3-none-any.whl dist/branchweft-0.8.0.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v0.8.0 · GitLab merge requests and word previews" \
+            --notes-file docs/releases/v0.8.0.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.8.0" --jq .object.sha)" = "$GITHUB_SHA"
   publish:
     needs: github-release
     runs-on: ubuntu-latest

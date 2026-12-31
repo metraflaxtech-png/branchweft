@@ -72,14 +72,35 @@ function draw(){
  $('warnings').hidden=!r.warnings.length;$('warnings').textContent=r.warnings.join(' ');
  buttons();paths()
 }
+const patchText=line=>line.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,c=>clean(c));
+function wordPatch(text){
+ const target=$('patch');let inHunk=false, row=null;
+ const flush=()=>{if(row){target.append(row);row=null}};
+ for(const line of text.split('\n')){
+  if(line.startsWith('diff --git ')){flush();inHunk=false;target.append(el('div',patchText(line)))}
+  else if(line.startsWith('@@')){flush();inHunk=true;target.append(el('div',patchText(line),'hunk'))}
+  else if(inHunk&&line==='~'){if(!row)row=el('div',' ');flush()}
+  else if(inHunk&&[' ','+','-'].includes(line[0])){
+   if(!row)row=el('div');
+   const content=patchText(line.slice(1));
+   if(line[0]==='+')row.append(el('span','{+'+content+'+}','plus'));
+   else if(line[0]==='-')row.append(el('span','[-'+content+'-]','minus'));
+   else row.append(el('span',content));
+  }else if(line){flush();target.append(el('div',patchText(line)))}
+ }
+ flush();
+}
 function show(row){
  selected=row?row.path:null;
  $('evidence').textContent=row?clean(row.path):'No matching path';
  $('explain').textContent=row?groups[row.group][1]:'Try changing the filter or search.';
  $('details').replaceChildren();$('patch').replaceChildren();$('patch').hidden=true;$('patch-note').textContent='';
  if(row){const r=reports[chosen];if(r.base){for(const [label,value] of [['Fixed base → reviewed',row.previous],['Fixed base → current',row.current]]){const d=el('div',undefined,'detail');d.append(el('strong',label),el('span',stats(value),'muted'));$('details').append(d)}}const d=el('div',undefined,'detail');d.append(el('strong','Reviewed → current'),el('span',stats(row.since_review),'muted'));$('details').append(d);
- if(row.patch){$('patch').hidden=!row.patch.text;for(const line of row.patch.text.split('\n')){const cls=line.startsWith('+++')||line.startsWith('---')?'':line.startsWith('+')?'plus':line.startsWith('-')?'minus':line.startsWith('@@')?'hunk':'';$('patch').append(el('div',line.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,c=>clean(c))||' ',cls))}$('patch-note').textContent=row.patch.truncated?'Preview clipped. Inspect the full diff with Git.':'Source patch from the exact review snapshot comparison.'}
- else $('patch-note').textContent=row.since_review?'Not embedded. Use --with-patch for local source previews.':'No committed patch since review.'}
+ if(row.patch){const word=row.patch.format==='word';$('patch').hidden=!row.patch.text;
+ if(word)wordPatch(row.patch.text);
+ else for(const line of row.patch.text.split('\n')){const cls=line.startsWith('+++')||line.startsWith('---')?'':line.startsWith('+')?'plus':line.startsWith('-')?'minus':line.startsWith('@@')?'hunk':'';$('patch').append(el('div',patchText(line)||' ',cls))}
+ $('patch-note').textContent=word?(row.patch.truncated?'Preview clipped. Inspect the full diff with Git. ':'')+'Word-level preview. [-removed-] {+added+}. Use --with-patch to check exact lines and line endings.':row.patch.truncated?'Preview clipped. Inspect the full diff with Git.':'Source patch from the exact review snapshot comparison.'}
+ else $('patch-note').textContent=row.since_review?'Not embedded. Use --with-patch or --word-diff for local source previews.':'No committed patch since review.'}
  for(const [p,b] of rendered)b.setAttribute('aria-pressed',String(p===selected))
 }
 function paths(){

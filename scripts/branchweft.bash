@@ -5,13 +5,19 @@ _branchweft() {
     prev=${COMP_WORDS[COMP_CWORD-1]}
     COMPREPLY=()
 
-    local options="--help --version --preflight --reviewed --since-mark --key --with-patch --repo --base --head --max-commits --timeout --top --html --no-html --json --open --force --color"
+    local options="--help --version --preflight --reviewed --since-mark --key --with-patch --word-diff --repo --base --head --max-commits --timeout --top --html --no-html --json --open --force --color"
     local mark_options="--help --repo --key --timeout --list --json"
-    local pr_options="--help --repo --timeout --top --with-patch --html --no-html --json --open --force --color"
+    local mr_options="--help --repo --project --reviewed --timeout --top --with-patch --word-diff --html --no-html --json --open --force --color"
+    local pr_options="--help --repo --timeout --top --with-patch --word-diff --html --no-html --json --open --force --color"
 
-    if [[ ${COMP_WORDS[1]} == pr && $COMP_CWORD -gt 1 ]]; then
+    if [[ ( ${COMP_WORDS[1]} == pr || ${COMP_WORDS[1]} == mr ) && $COMP_CWORD -gt 1 ]]; then
         case $prev in
-            --repo|--timeout|--top) return ;;
+            --project|--reviewed|--timeout|--top) return ;;
+            --repo)
+                if [[ ${COMP_WORDS[1]} == mr ]]; then
+                    while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -d -- "$cur")
+                fi
+                return ;;
             --html)
                 while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -f -- "$cur")
                 return ;;
@@ -20,6 +26,7 @@ _branchweft() {
                 return ;;
         esac
         if [[ $cur == -* ]]; then
+            [[ ${COMP_WORDS[1]} == mr ]] && pr_options=$mr_options
             while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -W "$pr_options" -- "$cur")
         fi
         return
@@ -55,7 +62,7 @@ _branchweft() {
         while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -W "$options" -- "$cur")
     else
         if [[ $COMP_CWORD -eq 1 ]]; then
-            while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -W "mark pr" -- "$cur")
+            while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -W "mark pr mr" -- "$cur")
         fi
         while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -d -- "$cur")
     fi

@@ -148,6 +148,9 @@ def terminal(report, *, color, limit, plain):
         if file.get("conflict"):
             present = f"{present} · unmerged" if present else "unmerged"
         lines.append(f"  {plain(file['path'])}  [{present}]")
+    if 0 < limit < len(report["files"]):
+        omitted = len(report["files"]) - limit
+        lines.append(f"  ... {omitted} more path{'s' if omitted != 1 else ''} omitted by --top")
     if report["ahead_note"]:
         lines.append(f"  Ahead: {report['ahead_note']}")
     lines.extend(f"  Note: {warning}" for warning in report["warnings"])

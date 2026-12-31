@@ -1,4 +1,4 @@
-name: Release Branchweft v0.6.0
+name: Release Branchweft v0.7.0
 on:
   workflow_run:
     workflows: [CI]
@@ -23,9 +23,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_sha == github.sha &&
         github.event.workflow_run.conclusion == 'success' &&
-        startsWith(github.event.workflow_run.head_commit.message, 'Branchweft 0.6.0: GitHub PR review command')))
+        startsWith(github.event.workflow_run.head_commit.message, 'Branchweft 0.7.0: Review workflow refinements')))
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -40,11 +41,19 @@ jobs:
           test "$TESTED_SHA" = "$GITHUB_SHA"
           gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
             -f branch=main -f event=push -f status=success -f head_sha="$GITHUB_SHA" \
-            | jq -e 'any(.workflow_runs[]; .head_sha == env.GITHUB_SHA and .conclusion == "success")'
+            | jq -e 'any(.workflow_runs[]; .head_sha == env.GITHUB_SHA and .head_branch == "main" and .event == "push" and .head_repository.full_name == env.GITHUB_REPOSITORY and .conclusion == "success")'
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Require the designated release commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          subject=$(git log -1 --format=%s)
+          release_subject='^Branchweft 0[.]7[.]0: Review workflow refinements( \(#[0-9]+\))?$'
+          [[ "$subject" =~ $release_subject ]]
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -55,8 +64,8 @@ jobs:
           set -euo pipefail
           python -m venv "$RUNNER_TEMP/check"
           p="$RUNNER_TEMP/check/bin"
-          "$p/pip" install --no-index --no-deps dist/branchweft-0.6.0-py3-none-any.whl
-          test "$("$p/branchweft" --version)" = "branchweft 0.6.0"
+          "$p/pip" install --no-index --no-deps dist/branchweft-0.7.0-py3-none-any.whl
+          test "$("$p/branchweft" --version)" = "branchweft 0.7.0"
           "$p/branchweft" pr --help | grep -Fq -- "--repo"
           "$p/python" -I -c "from branchweft.action import MARKER; assert MARKER.startswith('<!-- branchweft-review-delta:')"
           "$p/branchweft" --preflight --json | jq -e '.kind == "preflight"'
@@ -65,7 +74,9 @@ jobs:
           "$p/branchweft" --reviewed HEAD~1 --base HEAD~2 --with-patch --json | jq -e '.kind == "review_delta" and .summary.changed > 0 and .includes_patches'
           "$p/branchweft" --reviewed HEAD~1 --base HEAD~2 --html "$RUNNER_TEMP/review.html"
           grep -Fq 'Review only what changed.' "$RUNNER_TEMP/review.html"
-          "$p/branchweft" mark HEAD~1
+          "$p/branchweft" mark HEAD~1 --json \
+            | jq -e --arg reviewed "$(git rev-parse HEAD~1)" '.schema_version == 1 and .kind == "mark" and .mark.sha == $reviewed'
+          "$p/branchweft" mark --list --json | jq -e '.kind == "marks" and .schema_version == 1 and (.marks | length >= 1)'
           "$p/branchweft" --since-mark --base HEAD~2 --json \
             | jq -e --arg reviewed "$(git rev-parse HEAD~1)" '.kind == "review_delta" and .reviewed.sha == $reviewed'
           "$p/branchweft" mark --key release-smoke HEAD
@@ -75,8 +86,8 @@ jobs:
         with:
           name: verified-release-distributions
           path: |
-            dist/branchweft-0.6.0-py3-none-any.whl
-            dist/branchweft-0.6.0.tar.gz
+            dist/branchweft-0.7.0-py3-none-any.whl
+            dist/branchweft-0.7.0.tar.gz
           if-no-files-found: error
   github-release:
     needs: verify
@@ -96,18 +107,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view v0.6.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'The release already exists; rerun only failed jobs instead.'
-            exit 1
-          fi
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.6.0" >/dev/null 2>&1; then
-            echo 'The tag already exists; refusing to reuse or move it.'
-            exit 1
-          fi
-          gh release create v0.6.0 dist/branchweft-0.6.0-py3-none-any.whl dist/branchweft-0.6.0.tar.gz \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v0.6.0 · GitHub PR review command" \
-            --notes-file docs/releases/v0.6.0.md
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.6.0" --jq .object.sha)" = "$GITHUB_SHA"
+          require_absent() {
+            local endpoint="$1" response
+            response=$(mktemp)
+            if gh api --include "$endpoint" >"$response" 2>&1; then
+              rm -f "$response"
+              echo 'Release or tag already exists; refusing to republish or move it.'
+              exit 1
+            fi
+            if ! grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)' "$response"; then
+              rm -f "$response"
+              echo 'Could not verify release or tag absence; refusing to publish.'
+              exit 1
+            fi
+            rm -f "$response"
+          }
+          require_absent "repos/$GITHUB_REPOSITORY/releases/tags/v0.7.0"
+          require_absent "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.7.0"
+          gh release create v0.7.0 dist/branchweft-0.7.0-py3-none-any.whl dist/branchweft-0.7.0.tar.gz \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v0.7.0 · Review workflow refinements" \
+            --notes-file docs/releases/v0.7.0.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v0.7.0" --jq .object.sha)" = "$GITHUB_SHA"
   publish:
     needs: github-release
     runs-on: ubuntu-latest

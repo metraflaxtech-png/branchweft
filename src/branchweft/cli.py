@@ -145,22 +145,38 @@ def _mark_main(argv: list[str]) -> int:
     parser.add_argument("--key", metavar="NAME", help="save under a custom name instead of the current branch")
     parser.add_argument("--timeout", type=_timeout, default=4.0, metavar="SECONDS", help="Git operation deadline")
     parser.add_argument("--list", action="store_true", help="list saved review marks without changing them")
+    parser.add_argument("--json", action="store_true", help="emit versioned JSON for a saved mark or mark list")
     args = parser.parse_args(argv)
     if args.list and (args.ref is not None or args.key is not None):
         parser.error("--list cannot be combined with a ref or --key")
     try:
         if args.list:
             rows = list_marks(args.repo, timeout=args.timeout)
-            if not rows:
-                emit("No saved review marks.", sys.stdout)
-            for kind, name, sha in rows:
-                emit(f"{kind} {plain(name)}: {sha}", sys.stdout)
+            if args.json:
+                print(json.dumps({
+                    "schema_version": 1, "kind": "marks",
+                    "marks": [{"kind": kind, "name": name, "sha": sha} for kind, name, sha in rows],
+                }, ensure_ascii=True, allow_nan=False))
+            else:
+                if not rows:
+                    emit("No saved review marks.", sys.stdout)
+                for kind, name, sha in rows:
+                    emit(f"{kind} {plain(name)}: {sha}", sys.stdout)
             return 0
         label, sha = save_mark(args.repo, ref="HEAD" if args.ref is None else args.ref, key=args.key, timeout=args.timeout)
     except (AnalysisError, OSError, ValueError) as exc:
         emit(f"branchweft: {plain(exc)}", sys.stderr)
         return 2
-    emit(f"Saved review mark for {plain(label)}: {sha}", sys.stdout)
+    if args.json:
+        print(json.dumps({
+            "schema_version": 1, "kind": "mark",
+            "mark": {
+                "kind": "branch" if args.key is None else "named",
+                "name": label, "sha": sha,
+            },
+        }, ensure_ascii=True, allow_nan=False))
+    else:
+        emit(f"Saved review mark for {plain(label)}: {sha}", sys.stdout)
     return 0
 
 

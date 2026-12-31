@@ -226,6 +226,60 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertFalse(self.mark_file().exists())
 
+    def test_mark_json_save_and_list(self):
+        code, out, err = self.mark("--key", "release: café", "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {
+            "schema_version": 1, "kind": "mark",
+            "mark": {"kind": "named", "name": "release: café", "sha": self.base},
+        })
+        code, out, err = self.mark("--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {
+            "schema_version": 1, "kind": "mark",
+            "mark": {"kind": "branch", "name": "main", "sha": self.base},
+        })
+        before = self.mark_file().read_bytes()
+        refs = self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks")
+        code, out, err = self.mark("--list", "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {
+            "schema_version": 1, "kind": "marks",
+            "marks": [
+                {"kind": "branch", "name": "main", "sha": self.base},
+                {"kind": "named", "name": "release: café", "sha": self.base},
+            ],
+        })
+        self.assertEqual(self.mark_file().read_bytes(), before)
+        self.assertEqual(self.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/worktree/branchweft-marks"), refs)
+
+    def test_json_distinguishes_a_named_mark_from_a_branch_on_detached_head(self):
+        head = self.commit("next.txt", "next\n")
+        self.assertEqual(self.mark("HEAD~1", "--json")[0], 0)
+        self.git("switch", "--detach", "-q")
+        code, out, err = self.mark("--json")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("Detached HEAD", err)
+        self.assertEqual(self.mark("--json", "--key", "main")[0], 0)
+        code, out, err = self.mark("--json", "--list")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["marks"], [
+            {"kind": "branch", "name": "main", "sha": self.base},
+            {"kind": "named", "name": "main", "sha": head},
+        ])
+
+    def test_mark_json_error_keeps_stdout_empty(self):
+        code, out, err = self.mark("no-such-revision", "--json")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("Could not resolve mark revision", err)
+        self.assertFalse(self.mark_file().exists())
+
+    def test_empty_mark_list_json_is_read_only(self):
+        code, out, err = self.mark("--list", "--json")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out), {"schema_version": 1, "kind": "marks", "marks": []})
+        self.assertFalse(self.mark_file().exists())
+
     def test_list_rejects_save_arguments_without_writing(self):
         self.assertEqual(self.mark()[0], 0)
         saved = self.mark_file().read_bytes()

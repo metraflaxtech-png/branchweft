@@ -14,8 +14,14 @@ branchweft() {
 # Keep everything inside a disposable repository.
 mkdir "$work/case-study"
 cd "$work/case-study"
+# Don't inherit an enclosing hook's repository, index or commit identity.
+local_vars=$(git rev-parse --local-env-vars)
+for name in $local_vars; do
+    unset "$name"
+done
+unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-git init -q -b main
+git init -q -b main --object-format=sha1 --template=
 git config user.name 'Example Maintainer'
 git config user.email 'maintainer@example.invalid'
 git config commit.gpgsign false
@@ -29,6 +35,7 @@ done
 printf 'Release 1\n' > release.txt
 git add .
 git commit -qm 'Initial tree'
+old_base=$(git rev-parse HEAD)
 git switch -qc review
 printf 'Release 2\n' > release.txt
 git add release.txt
@@ -88,3 +95,53 @@ import json, sys
 report = json.load(sys.stdin)
 assert report["counts"] == {"new": 0, "revised": 2, "dropped": 0, "unchanged": 8}
 '
+
+# Compare tools on the same two ranges. range-diff reports commit-series
+# relationships, not the count of paths a reviewer should reopen.
+printf '\nCommit-series comparison (git range-diff):\n'
+git range-diff --no-color "$old_base..$reviewed" "main..HEAD"
+
+# Wall-clock timing includes fresh command startup, captures output in memory,
+# and excludes fixture creation. These commands produce different artifacts.
+"${PYTHON:-python3}" - "$old_base" "$reviewed" "$root" <<'PYBENCH'
+import json
+import os
+import statistics
+import subprocess
+import sys
+import time
+
+old_base, reviewed, root = sys.argv[1:]
+env = dict(os.environ, PYTHONPATH=os.path.join(root, "src"))
+commands = {
+    "git range-diff (commit series)": ["git", "range-diff", "--no-color",
+                                      f"{old_base}..{reviewed}", "main..HEAD"],
+    "git diff (changed paths)": ["git", "diff", "--name-only", reviewed, "HEAD"],
+    "branchweft (grouped JSON)": [sys.executable, "-m", "branchweft",
+                                  "--since-mark", "--base", "main", "--json"],
+}
+
+def run(command):
+    started = time.perf_counter()
+    result = subprocess.run(command, env=env, capture_output=True, check=True)
+    return result.stdout, (time.perf_counter() - started) * 1000
+
+outputs = {}
+samples = {name: [] for name in commands}
+for _ in range(2):
+    for name, command in commands.items():
+        outputs[name], _ = run(command)
+for _ in range(20):
+    for name, command in commands.items():
+        actual, elapsed = run(command)
+        assert actual == outputs[name], name
+        samples[name].append(elapsed)
+assert set(outputs["git diff (changed paths)"].decode().splitlines()) == {
+    "src/parse.py", "tests/test_parse.py"
+}
+report = json.loads(outputs["branchweft (grouped JSON)"])
+assert report["counts"] == {"new": 0, "revised": 2, "dropped": 0, "unchanged": 8}
+print("\n20 warm runs per command; median elapsed ms and stdout bytes")
+for name, timings in samples.items():
+    print(f"{name}: {statistics.median(timings):.3f} ms, {len(outputs[name])} bytes")
+PYBENCH

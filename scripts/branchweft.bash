@@ -6,7 +6,7 @@ _branchweft() {
     COMPREPLY=()
 
     local options="--help --version --preflight --reviewed --since-mark --key --with-patch --repo --base --head --max-commits --timeout --top --html --no-html --json --open --force --color"
-    local mark_options="--help --repo --key --timeout --list"
+    local mark_options="--help --repo --key --timeout --list --json"
     local pr_options="--help --repo --timeout --top --with-patch --html --no-html --json --open --force --color"
 
     if [[ ${COMP_WORDS[1]} == pr && $COMP_CWORD -gt 1 ]]; then

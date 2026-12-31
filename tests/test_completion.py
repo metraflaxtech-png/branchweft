@@ -30,6 +30,7 @@ class CompletionTests(unittest.TestCase):
             for words, expected in (
                 (["--pre"], ["--preflight"]),
                 (["mark", "--k"], ["--key"]),
+                (["mark", "--j"], ["--json"]),
                 (["mark", "--pre"], []),
                 (["--color", "a"], ["auto", "always"]),
                 (["--since-mark", "--h"], ["--help", "--head", "--html"]),

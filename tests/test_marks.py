@@ -151,6 +151,53 @@ class MarkTests(unittest.TestCase):
         self.assertEqual(p.read_bytes(), b"not json")
         self.assertEqual(self.compare()[0], 2)
 
+    def _assert_symlinked_mark_refused(self, *, target_exists):
+        # Seed an existing checkpoint so a failed save must preserve its pin.
+        self.assertEqual(self.mark()[0], 0)
+        path = self.mark_file()
+        saved = path.read_bytes()
+        path.unlink()
+        target = self.root / "outside-marks.json"
+        if target_exists:
+            target.write_bytes(saved)
+        try:
+            path.symlink_to(target)
+        except (NotImplementedError, OSError) as exc:
+            self.skipTest(f"Cannot create file symlinks on this platform: {exc}")
+
+        # A successful save would now change the branch's pin.
+        self.commit("next.txt", "changed\n")
+        refs_args = ("for-each-ref", "--format=%(refname) %(objectname)",
+                     "refs/worktree/branchweft-marks")
+        refs = self.git(*refs_args)
+        link = path.readlink()
+        lock = path.with_name(path.name + ".lock")
+        for name, run in (
+            ("save", self.mark),
+            ("compare", self.compare),
+            ("list", lambda: self.mark("--list", "--json")),
+        ):
+            with self.subTest(command=name):
+                code, out, err = run()
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("Refusing to use a symlink as the local mark file.", err)
+                self.assertTrue(path.is_symlink())
+                self.assertEqual(path.readlink(), link)
+                if target_exists:
+                    self.assertEqual(target.read_bytes(), saved)
+                else:
+                    self.assertFalse(target.exists())
+                self.assertEqual(self.git(*refs_args), refs)
+                self.assertFalse(lock.exists())
+                self.assertFalse(lock.is_symlink())
+
+    def test_mark_file_symlink_to_existing_target_is_refused(self):
+        self._assert_symlinked_mark_refused(target_exists=True)
+
+    def test_mark_file_symlink_to_missing_target_is_refused(self):
+        self._assert_symlinked_mark_refused(target_exists=False)
+
     def test_locked_marks_are_not_overwritten(self):
         lock = self.mark_file().with_name("branchweft-marks.json.lock")
         lock.write_text("another writer", encoding="utf-8")
